@@ -47,10 +47,10 @@ export const SuperadminDashboard: React.FC<SuperadminDashboardProps> = ({
         onSwitchRole={onSwitchRole}
       />
 
-      {/* Full-Width Content Wrapper */}
+      {/* Full-Width Content Wrapper matching Doctor Portal */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
-          sidebarCollapsed ? 'lg:pl-[60px]' : 'lg:pl-60'
+          sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'
         }`}
       >
         <SuperadminTopbar
@@ -96,13 +96,16 @@ export const SuperadminDashboard: React.FC<SuperadminDashboardProps> = ({
             currentModule === 'attendance-settings' ? (
             <QrAttendanceDirectory initialSubTab={currentModule} />
           ) : currentModule === 'human-resource' ||
+            currentModule === 'hr-doctor-accounts' ||
             currentModule === 'hr-staff-directory' ||
             currentModule === 'hr-role-matrix' ||
             currentModule === 'hr-branch-allocations' ||
             currentModule === 'hr-audit-logs' ? (
             <HumanResourceDirectory
               initialTab={
-                currentModule === 'hr-role-matrix'
+                currentModule === 'hr-doctor-accounts'
+                  ? 'doctor-accounts'
+                  : currentModule === 'hr-role-matrix'
                   ? 'role-matrix'
                   : currentModule === 'hr-branch-allocations'
                   ? 'branch-allocations'
@@ -112,6 +115,7 @@ export const SuperadminDashboard: React.FC<SuperadminDashboardProps> = ({
               }
               onTabChange={(tab) => {
                 const map: Record<string, string> = {
+                  'doctor-accounts': 'hr-doctor-accounts',
                   'staff-directory': 'hr-staff-directory',
                   'role-matrix': 'hr-role-matrix',
                   'branch-allocations': 'hr-branch-allocations',

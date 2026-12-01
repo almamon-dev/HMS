@@ -10,15 +10,51 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   DOCTOR_APPOINTMENTS,
   DoctorAppointment,
 } from '../../data/doctorPortalData';
+import {
+  AppointmentRecord,
+  createAuthenticatedAppointment,
+  fetchDoctorAppointments,
+  updateAppointmentStatus,
+} from '../../services/appointmentApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 import { TableActionButtons } from '../common/TableActionButtons';
+
+function mapApiToDoctorAppointment(item: AppointmentRecord): DoctorAppointment {
+  const mappedStatus = (
+    ['In Chamber', 'Waiting', 'Completed', 'Scheduled', 'Cancelled'].includes(item.status)
+      ? item.status
+      : item.status === 'Approved'
+        ? 'Scheduled'
+        : 'Waiting'
+  ) as DoctorAppointment['status'];
+
+  return {
+    id: String(item.id),
+    tokenNo: item.token_serial,
+    uhid: item.patient_uhid || item.ticket_no,
+    patientName: item.patient_name,
+    age: item.age || 35,
+    gender: (['Male', 'Female', 'Other'].includes(item.gender || '')
+      ? item.gender
+      : 'Male') as DoctorAppointment['gender'],
+    slotTime: item.slot_time,
+    type:
+      item.visit_type === 'Video Teleconsult'
+        ? 'Video Teleconsult'
+        : 'In-Person OPD',
+    status: mappedStatus,
+    chiefComplaint: item.notes || `Ticket ${item.ticket_no} (${item.department})`,
+    contact: item.phone,
+    feeStatus: item.payment_status === 'Paid' ? 'Paid' : 'Pending',
+  };
+}
 
 interface DoctorAppointmentsViewProps {
   onStartConsultation: (appointment: DoctorAppointment) => void;
@@ -45,6 +81,22 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
   const [newChiefComplaint, setNewChiefComplaint] = useState('');
   const [newContact, setNewContact] = useState('');
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchDoctorAppointments()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.appointments)) {
+          setAppointments(res.appointments.map(mapApiToDoctorAppointment));
+        }
+      })
+      .catch(() => {
+        // Keep fallback data if API is unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // 4 KPI Summary Cards matching PatientDirectory style
   const stats = useMemo(() => {
     const total = appointments.length;
@@ -62,26 +114,49 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
     });
   }, [appointments, typeFilter, statusFilter]);
 
-  const handleAddNewAppointment = (e: React.FormEvent) => {
+  const handleAddNewAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPatientName.trim()) return;
 
-    const newApt: DoctorAppointment = {
-      id: `apt-${Date.now()}`,
-      tokenNo: `#${appointments.length + 1}`,
-      uhid: newUhid || `UHID-2024-${Math.floor(1000 + Math.random() * 9000)}`,
-      patientName: newPatientName.trim(),
-      age: Number(newAge) || 40,
-      gender: newGender,
-      slotTime: newSlotTime,
-      type: newType,
-      status: 'Scheduled',
-      chiefComplaint: newChiefComplaint || 'Routine cardiac consultation',
-      contact: newContact || '+880 1700-000000',
-      feeStatus: 'Paid',
-    };
+    const todayStr = new Date().toISOString().slice(0, 10);
+    try {
+      const created = await createAuthenticatedAppointment({
+        patient_name: newPatientName.trim(),
+        patient_uhid: newUhid.trim() || null,
+        phone: newContact.trim() || '+880 1700-000000',
+        age: Number(newAge) || 40,
+        gender: newGender,
+        visit_type: newType,
+        branch_name: 'Dhaka Main Campus',
+        department: 'Cardiology',
+        doctor_name: 'Prof. Dr. Tanvir Ahmed',
+        appointment_date: todayStr,
+        slot_time: newSlotTime,
+        source: 'Reception',
+        fee_amount: 1200,
+        payment_status: 'Paid',
+        status: 'Waiting',
+        notes: newChiefComplaint.trim() || 'Routine cardiac consultation',
+      });
+      setAppointments((prev) => [mapApiToDoctorAppointment(created), ...prev]);
+    } catch {
+      const newApt: DoctorAppointment = {
+        id: `apt-${Date.now()}`,
+        tokenNo: `#${appointments.length + 1}`,
+        uhid: newUhid || `UHID-2024-${Math.floor(1000 + Math.random() * 9000)}`,
+        patientName: newPatientName.trim(),
+        age: Number(newAge) || 40,
+        gender: newGender,
+        slotTime: newSlotTime,
+        type: newType,
+        status: 'Scheduled',
+        chiefComplaint: newChiefComplaint || 'Routine cardiac consultation',
+        contact: newContact || '+880 1700-000000',
+        feeStatus: 'Paid',
+      };
+      setAppointments([newApt, ...appointments]);
+    }
 
-    setAppointments([newApt, ...appointments]);
     setShowAddModal(false);
     setNewPatientName('');
     setNewUhid('');
@@ -96,6 +171,13 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
     );
     if (selectedAppointment && selectedAppointment.id === id) {
       setSelectedAppointment((prev) => (prev ? { ...prev, status: newStatus } : null));
+    }
+
+    const numericId = Number(id);
+    if (!Number.isNaN(numericId) && numericId > 0) {
+      updateAppointmentStatus(numericId, {
+        status: newStatus === 'Scheduled' ? 'Approved' : newStatus,
+      }).catch(() => {});
     }
   };
 

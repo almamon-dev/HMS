@@ -14,16 +14,21 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppointmentBookingContext,
   CONSULTATION_DAYS,
   DEPARTMENT_DOCTORS,
   DIAGNOSTIC_PACKAGES,
   DoctorDesignation,
+  DoctorOption,
   HOSPITAL_BRANCHES,
   LAB_TEST_ITEMS,
 } from '../../data/appointmentData';
+import {
+  fetchPublicDoctors,
+  mapDoctorRecordsToDepartmentMap,
+} from '../../services/doctorApi';
 
 interface QuickServiceHubProps {
   onOpenAppointment: (context?: AppointmentBookingContext) => void;
@@ -281,13 +286,43 @@ export const QuickServiceHub: React.FC<QuickServiceHubProps> = ({
   const [testBranch, setTestBranch] = useState('');
   const [testCategory, setTestCategory] = useState('');
   const [testQuery, setTestQuery] = useState('');
+  const [departmentDoctorsMap, setDepartmentDoctorsMap] =
+    useState<Record<string, DoctorOption[]>>(DEPARTMENT_DOCTORS);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicDoctors()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.doctors) && res.doctors.length > 0) {
+          const liveMap = mapDoctorRecordsToDepartmentMap(res.doctors);
+          setDepartmentDoctorsMap((prev) => {
+            const merged: Record<string, DoctorOption[]> = { ...prev };
+            Object.entries(liveMap).forEach(([dept, list]) => {
+              const existingNames = new Set((merged[dept] || []).map((d) => d.name));
+              const newOnes = list.filter((d) => !existingNames.has(d.name));
+              merged[dept] = [...list, ...(merged[dept] || []).filter((d) => !list.some((l) => l.name === d.name))];
+              if (newOnes.length === 0 && !merged[dept]) {
+                merged[dept] = list;
+              }
+            });
+            return merged;
+          });
+        }
+      })
+      .catch(() => {
+        // Keep static fallback if API is offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const allDoctors = useMemo(
     () =>
-      Object.entries(DEPARTMENT_DOCTORS).flatMap(([dept, list]) =>
+      Object.entries(departmentDoctorsMap).flatMap(([dept, list]) =>
         list.map((doc) => ({ ...doc, department: dept }))
       ),
-    []
+    [departmentDoctorsMap]
   );
 
   const hasDoctorFilter = Boolean(

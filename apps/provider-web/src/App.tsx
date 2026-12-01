@@ -21,6 +21,7 @@ import { NewsEventsSection } from './components/landing/NewsEventsSection';
 import { ResearchAwardsSection } from './components/landing/ResearchAwardsSection';
 import { AppointmentSection } from './components/landing/AppointmentSection';
 import { AppointmentPage } from './components/landing/AppointmentPage';
+import { DoctorRegistrationPage } from './components/landing/DoctorRegistrationPage';
 import { LoginPage } from './components/landing/LoginPage';
 import { HospitalFooter } from './components/landing/HospitalFooter';
 import { SuperadminDashboard } from './components/superadmin/SuperadminDashboard';
@@ -32,7 +33,7 @@ import { PathologistDashboard } from './components/pathologist/PathologistDashbo
 import { RoleDashboard } from './components/dashboard/RoleDashboard';
 import { LogOut, ShieldCheck, Users } from 'lucide-react';
 
-type ViewMode = 'public' | 'appointment' | 'login' | 'dashboard' | 'superadmin';
+type ViewMode = 'doctor-registration' | 'public' | 'appointment' | 'login' | 'dashboard' | 'superadmin';
 
 interface RouteState {
   viewMode: ViewMode;
@@ -51,6 +52,9 @@ const PORTAL_ROLE_IDS = new Set(
 const resolveRouteState = (pathname: string): RouteState => {
   if (pathname === '/appointment') {
     return { viewMode: 'appointment', activeRole: null };
+  }
+  if (pathname === '/doctors/register') {
+    return { viewMode: 'doctor-registration', activeRole: null };
   }
   if (pathname === '/login') {
     return { viewMode: 'login', activeRole: null };
@@ -106,6 +110,7 @@ const resolveRouteState = (pathname: string): RouteState => {
 export function App() {
   const initialRoute = resolveRouteState(window.location.pathname);
 
+  const [doctorEmail, setDoctorEmail] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(initialRoute.viewMode);
   const [activeRole, setActiveRole] = useState<RoleCard | null>(
     initialRoute.activeRole
@@ -148,7 +153,8 @@ export function App() {
       if (
         window.location.hash &&
         (window.location.pathname === '/appointment' ||
-          window.location.pathname === '/login')
+          window.location.pathname === '/login' ||
+          window.location.pathname === '/doctors/register')
       ) {
         const hash = window.location.hash;
         window.history.replaceState(null, '', `/${hash}`);
@@ -189,6 +195,7 @@ export function App() {
   };
 
   const openLogin = (roleId?: string, notice?: string) => {
+    setDoctorEmail('');
     setAuthNotice(notice);
     setTargetRoleId(roleId);
     setViewMode('login');
@@ -211,6 +218,15 @@ export function App() {
   };
 
   const handleLogout = () => {
+    const token = getAuthSession()?.token;
+    if (token && !token.startsWith('ghb_auth_')) {
+      const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
+      void fetch(`${apiBase}/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
     clearAuthSession();
     setCurrentSession(null);
     setActiveRole(null);
@@ -269,6 +285,15 @@ export function App() {
     navigatePath('/');
   };
 
+  if (viewMode === 'doctor-registration') {
+    return (
+      <DoctorRegistrationPage onLogout={currentSession ? handleLogout : undefined} onBack={(email) => {
+        openLogin('doctor');
+        setDoctorEmail(email ?? '');
+      }} />
+    );
+  }
+
   if (viewMode === 'login') {
     return (
       <LoginPage
@@ -276,6 +301,7 @@ export function App() {
         onLoginSuccess={handleLoginSuccess}
         authNotice={authNotice}
         initialRoleId={targetRoleId}
+        initialEmail={targetRoleId === 'doctor' ? doctorEmail : ''}
       />
     );
   }

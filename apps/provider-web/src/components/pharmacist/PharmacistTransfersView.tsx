@@ -458,7 +458,7 @@ export const PharmacistTransfersView: React.FC = () => {
     },
     {
       key: 'route',
-      header: 'Transfer Route (Source → Destination)',
+      header: 'Transfer Route (Source  Destination)',
       render: (r: TransferOrder) => (
         <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
           <span className="font-normal text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200">
@@ -756,13 +756,12 @@ export const PharmacistTransfersView: React.FC = () => {
                   {selectedTransfer.dosageForm}
                 </span>
                 <span
-                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                    selectedTransfer.urgency === 'Emergency'
+                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${selectedTransfer.urgency === 'Emergency'
                       ? 'bg-rose-50 text-rose-700 border border-rose-200'
                       : selectedTransfer.urgency === 'Urgent'
-                      ? 'bg-amber-50 text-amber-800 border border-amber-300'
-                      : 'bg-slate-100 text-slate-700 border border-slate-200'
-                  }`}
+                        ? 'bg-amber-50 text-amber-800 border border-amber-300'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
                 >
                   {selectedTransfer.urgency}
                 </span>
@@ -770,7 +769,7 @@ export const PharmacistTransfersView: React.FC = () => {
               <p className="text-xs text-slate-500 mt-1">
                 Route:{' '}
                 <span className="font-semibold text-slate-700">{selectedTransfer.sourceBranch}</span>{' '}
-                →{' '}
+                {' '}
                 <span className="font-semibold text-[#006a4e]">{selectedTransfer.destBranch}</span>{' '}
                 · Lot: <span className="font-mono text-slate-600">{selectedTransfer.batchNo}</span>
               </p>
@@ -841,13 +840,12 @@ export const PharmacistTransfersView: React.FC = () => {
             <div>
               <span className="text-slate-400 block text-[10px]">Current Status</span>
               <span
-                className={`font-semibold text-xs ${
-                  selectedTransfer.status === 'Received & Verified'
+                className={`font-semibold text-xs ${selectedTransfer.status === 'Received & Verified'
                     ? 'text-[#006a4e]'
                     : selectedTransfer.status === 'In-Transit'
-                    ? 'text-sky-700'
-                    : 'text-amber-600'
-                }`}
+                      ? 'text-sky-700'
+                      : 'text-amber-600'
+                  }`}
               >
                 {selectedTransfer.status}
               </span>
@@ -1120,13 +1118,12 @@ export const PharmacistTransfersView: React.FC = () => {
                 <div className="text-right">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Status</span>
                   <span
-                    className={`font-bold px-2 py-0.5 rounded text-[11px] ${
-                      inspectChallan.status === 'Received & Verified'
+                    className={`font-bold px-2 py-0.5 rounded text-[11px] ${inspectChallan.status === 'Received & Verified'
                         ? 'bg-emerald-100 text-[#006a4e]'
                         : inspectChallan.status === 'In-Transit'
-                        ? 'bg-sky-100 text-sky-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
+                          ? 'bg-sky-100 text-sky-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
                   >
                     {inspectChallan.status}
                   </span>

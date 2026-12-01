@@ -109,5 +109,11 @@ class DatabaseSeeder extends Seeder
 
         // Seed Pharmacy RBAC, Branches, Roles, Permissions, Staff and Audit Logs
         $this->call(PharmacyRbacSeeder::class);
+
+        // Seed Initial OPD & Teleconsult Appointments with Tickets
+        $this->call(AppointmentSeeder::class);
+
+        // Seed Dynamic Doctors & Linked Doctor Portal Accounts
+        $this->call(DoctorSeeder::class);
     }
 }

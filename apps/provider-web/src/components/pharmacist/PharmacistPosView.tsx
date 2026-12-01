@@ -767,8 +767,8 @@ export const PharmacistPosView: React.FC<PharmacistPosViewProps> = ({ onNavigate
         : (customerName.trim() || CURRENT_PATIENT.name);
       const cashierName = session
         ? (session.role.id === 'pharmacist'
-            ? CURRENT_PHARMACIST.name
-            : `${session.role.title} (${session.email})`)
+          ? CURRENT_PHARMACIST.name
+          : `${session.role.title} (${session.email})`)
         : CURRENT_PHARMACIST.name;
       return {
         billNo,
@@ -872,8 +872,8 @@ export const PharmacistPosView: React.FC<PharmacistPosViewProps> = ({ onNavigate
     const finalPhone = selectedCustomer?.phone || customerPhone || CURRENT_PATIENT.phone;
     const cashierName = session
       ? (session.role.id === 'pharmacist'
-          ? CURRENT_PHARMACIST.name
-          : `${session.role.title} (${session.email})`)
+        ? CURRENT_PHARMACIST.name
+        : `${session.role.title} (${session.email})`)
       : CURRENT_PHARMACIST.name;
     const finalTendered = tenderedNumeric > 0 ? tenderedNumeric : grandTotal;
     const finalChange = Math.max(0, Math.round(finalTendered - grandTotal));
@@ -1406,7 +1406,7 @@ export const PharmacistPosView: React.FC<PharmacistPosViewProps> = ({ onNavigate
                 <Receipt className="h-4 w-4" />
                 <span>
                   {cart.length > 0
-                    ? `Proceed to Checkout · ৳ ${subtotal.toLocaleString()} →`
+                    ? `Proceed to Checkout · ৳ ${subtotal.toLocaleString()} `
                     : 'Proceed to Checkout'}
                 </span>
               </button>

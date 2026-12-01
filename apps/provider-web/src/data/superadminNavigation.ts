@@ -127,6 +127,7 @@ export const SUPERADMIN_NAV_SECTIONS: NavSection[] = [
         title: 'Human Resource',
         icon: 'Users',
         subItems: [
+          { id: 'hr-doctor-accounts', title: 'Doctor List & Approvals' },
           { id: 'hr-staff-directory', title: 'Staff Directory' },
           { id: 'hr-role-matrix', title: 'Role Matrix' },
           { id: 'hr-branch-allocations', title: 'Branch Allocations' },

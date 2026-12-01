@@ -51,9 +51,15 @@ final class IdentityController extends Controller
         }
 
         if (isset($user->status) && $user->status !== 'active') {
+            $message = match ($user->status) {
+                'pending' => 'Your doctor account is pending Admin verification. Please wait for approval.',
+                'rejected' => 'Your doctor account application was rejected. Please contact hospital administration.',
+                default => 'Your account is currently inactive. Please contact administration.',
+            };
+
             return new JsonResponse([
                 'success' => false,
-                'message' => 'Your account is currently inactive. Please contact administration.',
+                'message' => $message,
             ], 403);
         }
 

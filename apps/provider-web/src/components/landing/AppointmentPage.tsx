@@ -10,8 +10,10 @@ import {
   MapPin,
   Phone,
   Printer,
+  Search,
   ShieldCheck,
   Stethoscope,
+  Ticket,
   User,
   Users,
   Video,
@@ -21,6 +23,7 @@ import {
   AppointmentBookingContext,
   DEPARTMENT_DOCTORS,
   DIAGNOSTIC_PACKAGES,
+  DoctorOption,
   HOSPITAL_BRANCHES,
   LAB_TEST_ITEMS,
   TIME_SLOTS,
@@ -29,6 +32,17 @@ import {
   getTodayDateString,
   resolveDoctorSchedule,
 } from '../../data/appointmentData';
+import {
+  fetchPublicDoctors,
+  mapDoctorRecordsToDepartmentMap,
+} from '../../services/doctorApi';
+import {
+  AppointmentRecord,
+  bookPublicAppointment,
+  fetchBookedSlots,
+  lookupAppointmentTicket,
+} from '../../services/appointmentApi';
+import { AppointmentTicketSlip } from '../common/AppointmentTicketSlip';
 
 interface AppointmentPageProps {
   initialContext?: AppointmentBookingContext;
@@ -67,7 +81,34 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
   initialContext,
   onBack,
 }) => {
-  const departments = Object.keys(DEPARTMENT_DOCTORS);
+  const [departmentDoctorsMap, setDepartmentDoctorsMap] =
+    useState<Record<string, DoctorOption[]>>(DEPARTMENT_DOCTORS);
+  const departments = Object.keys(departmentDoctorsMap);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicDoctors()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.doctors) && res.doctors.length > 0) {
+          const liveMap = mapDoctorRecordsToDepartmentMap(res.doctors);
+          setDepartmentDoctorsMap((prev) => {
+            const merged: Record<string, DoctorOption[]> = { ...prev };
+            Object.entries(liveMap).forEach(([dept, list]) => {
+              const prevList = merged[dept] || [];
+              merged[dept] = [
+                ...list,
+                ...prevList.filter((p) => !list.some((l) => l.name === p.name)),
+              ];
+            });
+            return merged;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [visitType, setVisitType] = useState<VisitType | ''>('');
   const [branch, setBranch] = useState<string>('');
@@ -89,6 +130,13 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
   const [gender, setGender] = useState<GenderOption | ''>('');
   const [notes, setNotes] = useState<string>('');
   const [bookingRef, setBookingRef] = useState<string | null>(null);
+  const [bookedTicket, setBookedTicket] = useState<AppointmentRecord | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  const [nextTokenPreview, setNextTokenPreview] = useState<string>('TK-01');
+  const [lookupQuery, setLookupQuery] = useState<string>('');
+  const [lookupError, setLookupError] = useState<string>('');
+  const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>('');
 
   useEffect(() => {
@@ -135,9 +183,10 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
     setTimeSlot('');
     setFormError('');
     setBookingRef(null);
+    setBookedTicket(null);
   }, [initialContext]);
 
-  const doctors = department ? DEPARTMENT_DOCTORS[department] ?? [] : [];
+  const doctors = department ? departmentDoctorsMap[department] ?? [] : [];
   const selectedDoctor = doctorIndex >= 0 ? doctors[doctorIndex] : undefined;
   const doctorSchedules = useMemo(
     () => (selectedDoctor ? resolveDoctorSchedule(selectedDoctor) : []),
@@ -176,7 +225,60 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
     setFormError('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    const activeDoctorName =
+      visitType === 'diagnostic'
+        ? diagnosticMode === 'test'
+          ? selectedTest?.name || 'Diagnostic Lab'
+          : selectedPackage?.name || 'Diagnostic Package'
+        : selectedDoctor?.name || '';
+
+    if (!activeDoctorName || !date) {
+      setBookedSlots([]);
+      setNextTokenPreview('TK-01');
+      return;
+    }
+
+    let cancelled = false;
+    fetchBookedSlots(activeDoctorName, date)
+      .then((res) => {
+        if (!cancelled) {
+          setBookedSlots(res.booked_slots || []);
+          setNextTokenPreview(res.next_token_serial || 'TK-01');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBookedSlots([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctor?.name, selectedTest?.name, selectedPackage?.name, visitType, diagnosticMode, date]);
+
+  const handleTicketLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lookupQuery.trim()) {
+      setLookupError('Enter your Ticket No (e.g. APT-...) or phone number.');
+      return;
+    }
+    setLookupError('');
+    setIsLookingUp(true);
+    try {
+      const res = await lookupAppointmentTicket(lookupQuery.trim());
+      setBookedTicket(res.appointment);
+      setBookingRef(res.appointment.ticket_no);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : 'Ticket not found.');
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!visitType) {
       setFormError('Please select a consultation type.');
@@ -190,10 +292,69 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
       setFormError('Please select a chamber slot.');
       return;
     }
+    if (!patientName.trim() || !phone.trim()) {
+      setFormError('Please enter patient name and mobile number.');
+      return;
+    }
+
+    const activeDoctorName =
+      visitType === 'diagnostic'
+        ? diagnosticMode === 'test'
+          ? selectedTest?.name || 'Diagnostic Lab'
+          : selectedPackage?.name || 'Diagnostic Package'
+        : selectedDoctor?.name || 'Duty Specialist';
+
+    const activeDepartment =
+      visitType === 'diagnostic'
+        ? 'Diagnostics & Pathology'
+        : department || 'General Medicine';
+
+    const visitTypeLabel =
+      visitType === 'tele'
+        ? 'Video Teleconsult'
+        : visitType === 'diagnostic'
+          ? 'Diagnostic'
+          : 'In-Person OPD';
+
     setFormError('');
-    const serial = Math.floor(1000 + Math.random() * 9000);
-    setBookingRef(`APT-${new Date().getFullYear()}-${serial}`);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIsSubmitting(true);
+    try {
+      const created = await bookPublicAppointment({
+        patient_name: patientName.trim(),
+        phone: phone.trim(),
+        patient_uhid: patientMode === 'registered' && registeredId.trim() ? registeredId.trim() : null,
+        gender: gender || null,
+        age: age ? Number(age) : null,
+        visit_type: visitTypeLabel,
+        branch_name: branch || 'Dhaka Main Campus',
+        department: activeDepartment,
+        doctor_name: activeDoctorName,
+        chamber_room:
+          visitType === 'tele'
+            ? 'Tele-OPD Virtual Room'
+            : selectedDoctor?.room || 'OPD Reception Desk',
+        appointment_date: date,
+        slot_time: timeSlot,
+        priority: 'Normal',
+        source: 'Online',
+        fee_amount: Number(String(estimatedFee).replace(/[^0-9.]/g, '')) || 1200,
+        payment_status: 'Pending',
+        status: 'Approved',
+        notes: notes.trim() || null,
+      });
+
+      setBookedTicket(created);
+      setBookingRef(created.ticket_no);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Could not complete booking. Please try again.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -241,8 +402,69 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
       </section>
 
       {/* Main 2-Column Content */}
-      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {bookingRef ? (
+      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5">
+        {/* Quick Ticket Lookup Bar */}
+        {!bookingRef && (
+          <form
+            onSubmit={handleTicketLookup}
+            className="bg-white rounded-[3px] border border-slate-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <Ticket className="w-4 h-4 text-[#006a4e] shrink-0" />
+              <span>Already booked? Check your live Queue Token &amp; Ticket Slip:</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={lookupQuery}
+                  onChange={(e) => {
+                    setLookupQuery(e.target.value);
+                    setLookupError('');
+                  }}
+                  placeholder="Ticket No (APT-...) or Phone"
+                  className="h-9 pl-8 pr-3 w-56 sm:w-64 rounded-[3px] border border-slate-200 text-xs text-slate-800 focus:outline-hidden focus:border-[#006a4e]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isLookingUp}
+                className="h-9 px-3.5 rounded-[3px] bg-[#0c2e4b] hover:bg-[#13426b] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {isLookingUp ? 'Checking...' : 'Find Ticket'}
+              </button>
+              {lookupError && (
+                <span className="text-xs font-medium text-rose-600">{lookupError}</span>
+              )}
+            </div>
+          </form>
+        )}
+
+        {bookingRef && bookedTicket ? (
+          <div className="max-w-xl mx-auto space-y-4">
+            <AppointmentTicketSlip appointment={bookedTicket} inline />
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingRef(null);
+                  setBookedTicket(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[3px] border border-emerald-200 bg-[#edf6f2] text-[#006a4e] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <span>Book Another Appointment</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <span>Return Home</span>
+              </button>
+            </div>
+          </div>
+        ) : bookingRef ? (
           <div className="max-w-2xl mx-auto bg-white rounded-[3px] border border-slate-200 p-6 sm:p-8 space-y-5 text-center">
             <div className="w-12 h-12 rounded-[3px] bg-[#edf6f2] text-[#006a4e] flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
@@ -524,8 +746,23 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                         <select
                           value={doctorIndex}
                           onChange={(e) => {
-                            setDoctorIndex(Number(e.target.value));
-                            setSelectedScheduleDay('');
+                            const nextIdx = Number(e.target.value);
+                            setDoctorIndex(nextIdx);
+                            setTimeSlot('');
+                            const pickedDoc = nextIdx >= 0 ? doctors[nextIdx] : undefined;
+                            if (pickedDoc) {
+                              const schedules = resolveDoctorSchedule(pickedDoc);
+                              const firstDay = schedules[0]?.day || '';
+                              setSelectedScheduleDay(firstDay);
+                              setDate(
+                                firstDay
+                                  ? getNextDateForWeekday(firstDay)
+                                  : getTodayDateString(),
+                              );
+                            } else {
+                              setSelectedScheduleDay('');
+                            }
+                            setFormError('');
                           }}
                           aria-label="Specialist Doctor"
                           required
@@ -680,30 +917,42 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                 </div>
 
                 {/* Chamber Slot on New Line */}
-                {date && (
+                {(date || selectedDoctor) && (
                   <div className="pt-0.5">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Chamber Slot *
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Chamber Slot *
+                      </label>
+                      <span className="text-[11px] font-semibold text-[#006a4e] bg-[#edf6f2] px-2 py-0.5 rounded-[3px]">
+                        Next Token: {nextTokenPreview}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {TIME_SLOTS.map((slot) => {
                         const active = timeSlot === slot;
+                        const isBooked = bookedSlots.some(
+                          (b) => b.toLowerCase() === slot.toLowerCase(),
+                        );
                         return (
                           <button
                             type="button"
                             key={slot}
+                            disabled={isBooked}
                             onClick={() => {
                               setTimeSlot(slot);
                               setFormError('');
                             }}
-                            className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-[#0094b6] border-[#0094b6] text-white'
-                                : 'bg-white border-slate-200 text-slate-700 hover:border-[#0094b6]/50'
+                            className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs font-semibold transition-colors ${
+                              isBooked
+                                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
+                                : active
+                                  ? 'bg-[#0094b6] border-[#0094b6] text-white cursor-pointer'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:border-[#0094b6]/50 cursor-pointer'
                             }`}
                           >
                             <Clock className="w-3.5 h-3.5" />
                             <span>{slot}</span>
+                            {isBooked && <span className="text-[10px] no-underline">(Booked)</span>}
                           </button>
                         );
                       })}
@@ -957,9 +1206,10 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                   <button
                     type="submit"
                     form="appointment-booking-form"
-                    className="w-full py-2.5 px-4 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
+                    disabled={isSubmitting}
+                    className="w-full py-2.5 px-4 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
                   >
-                    <span>Confirm Appointment</span>
+                    <span>{isSubmitting ? 'Issuing Ticket...' : 'Confirm Appointment'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

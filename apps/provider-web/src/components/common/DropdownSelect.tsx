@@ -23,6 +23,7 @@ export interface DropdownSelectProps {
   disabled?: boolean;
   variant?: 'custom' | 'native';
   native?: boolean;
+  required?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
   disabled = false,
   variant = 'custom',
   native = false,
+  required = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,6 +84,7 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
         )}
         <div className="relative">
           <select
+            required={required}
             name={name}
             disabled={disabled}
             aria-label={ariaLabel || label || placeholder}
