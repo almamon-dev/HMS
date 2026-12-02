@@ -1,4 +1,7 @@
+import { fetchDoctorAppointments, type AppointmentRecord, type AppointmentDoctor } from '../../services/appointmentApi';
+import { mapApiToDoctorAppointment, patientsFromAppointments, queueFromAppointments } from './doctorWorkspaceData';
 import React, { useEffect, useState } from 'react';
+import { getAuthSession } from '../../utils/auth';
 import { RoleCard } from '../../data/rolesData';
 import {
   DOCTOR_MODULE_ROUTE_MAP,
@@ -30,7 +33,31 @@ interface DoctorDashboardProps {
   onGoHome: () => void;
 }
 
-export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
+export function DoctorDashboard(props: DoctorDashboardProps) {
+  const token = getAuthSession()?.token;
+  const [access, setAccess] = useState<'checking' | 'allowed' | 'denied'>('checking');
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
+    setAccess('checking');
+    fetch(`${base}/v1/doctor/dashboard`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token ?? ''}` },
+      signal: controller.signal,
+    }).then(response => {
+      if (!controller.signal.aborted) setAccess(response.ok ? 'allowed' : 'denied');
+    }).catch(() => {
+      if (!controller.signal.aborted) setAccess('denied');
+    });
+    return () => controller.abort();
+  }, [token]);
+  if (access === 'allowed') return <VerifiedDoctorDashboard {...props} />;
+  return <main className="mx-auto max-w-md p-8">
+    <p role="status">{access === 'checking' ? 'Checking dashboard access…' : 'Doctor dashboard access could not be verified.'}</p>
+    {access === 'denied' && <button onClick={props.onSwitchRole} className="mt-4 rounded bg-[#006a4e] px-4 py-2 text-white">Back to sign in</button>}
+  </main>;
+}
+
+const VerifiedDoctorDashboard: React.FC<DoctorDashboardProps> = ({
   initialModule,
   onSwitchRole,
   onGoHome,
@@ -43,6 +70,38 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
     return DOCTOR_ROUTE_TO_MODULE_MAP[slug] || slug;
   };
 
+  const [records, setRecords] = useState<AppointmentRecord[]>([]);
+  const [doctor, setDoctor] = useState<AppointmentDoctor | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const version = React.useRef(0);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const request = ++version.current;
+      try {
+        const result = await fetchDoctorAppointments();
+        if (active && request === version.current) {
+          setRecords(result.appointments);
+          setDoctor(result.doctor);
+          setLoadState('ready');
+        }
+      } catch {
+        if (active && request === version.current) setLoadState('error');
+      }
+    }
+    void load();
+    const timer = window.setInterval(load, 15000);
+    window.addEventListener('focus', load);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', load); };
+  }, []);
+  const saveRecord = (record: AppointmentRecord) => {
+    version.current++;
+    setRecords(prev => [record, ...prev.filter(a => a.id !== record.id)]);
+  };
+  const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  const todaysRecords = records.filter(a => a.appointment_date.slice(0, 10) === date);
+  const patients = patientsFromAppointments(records);
+  const queue = queueFromAppointments(todaysRecords);
   const [currentModule, setCurrentModule] = useState<string>(() => resolveInitial(initialModule));
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
@@ -103,7 +162,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
     switch (currentModule) {
       case 'dashboard':
         return (
-          <DoctorDashboardHome
+          <DoctorDashboardHome appointments={todaysRecords.map(mapApiToDoctorAppointment)} queue={queue} patientCount={patients.length} doctor={doctor}
             onNavigate={(mod) => navigateToModule(mod)}
             onOpenPrescriptionModal={() => navigateToModule('prescriptions')}
             onOpenPrescription={handleOpenPrescription}
@@ -112,7 +171,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
       case 'my-appointments':
         return (
-          <DoctorAppointmentsView
+          <DoctorAppointmentsView records={records} doctor={doctor} onSaved={saveRecord}
             onStartConsultation={handleStartConsultation}
             onOpenPrescription={handleOpenPrescription}
           />
@@ -120,7 +179,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
       case 'my-patients':
         return (
-          <DoctorPatientsView
+          <DoctorPatientsView patients={patients}
             onOpenConsultation={handleStartConsultation}
             onOpenPrescription={handleOpenPrescription}
           />
@@ -128,7 +187,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
       case 'patient-queue':
         return (
-          <DoctorQueueView
+          <DoctorQueueView queue={queue} onSaved={saveRecord}
             onStartConsultation={handleStartConsultation}
           />
         );
@@ -175,7 +234,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
       default:
         return (
-          <DoctorDashboardHome
+          <DoctorDashboardHome appointments={todaysRecords.map(mapApiToDoctorAppointment)} queue={queue} patientCount={patients.length} doctor={doctor}
             onNavigate={(mod) => navigateToModule(mod)}
           />
         );
@@ -185,7 +244,9 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
   return (
     <div className="min-h-screen bg-[#F1F3F6] flex font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Superadmin-Style Doctor Portal Sidebar */}
-      <DoctorSidebar
+      <DoctorSidebar counts={loadState === 'ready' ? {
+          'my-appointments': records.length, 'my-patients': patients.length, 'patient-queue': queue.filter(a => a.status !== 'Completed').length,
+        } : {}}
         currentModule={currentModule}
         onSelectModule={(mod) => navigateToModule(mod)}
         collapsed={sidebarCollapsed}
@@ -203,7 +264,7 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
           sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'
         }`}
       >
-        <DoctorTopbar
+        <DoctorTopbar doctor={doctor}
           currentModule={currentModule}
           onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
           onToggleMobileSidebar={() => setMobileSidebarOpen(true)}
@@ -214,7 +275,9 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
         {/* Full-Width Main Workstation Body without any max-width constraints */}
         <main className="w-full max-w-none p-2 sm:p-2.5 space-y-2 min-w-0 overflow-x-hidden flex-1">
-          {renderModuleContent()}
+          {loadState !== 'ready' && ['dashboard', 'my-appointments', 'my-patients', 'patient-queue'].includes(currentModule)
+            ? <p role="status" className="p-4 text-sm">{loadState === 'loading' ? 'Loading doctor records…' : 'Could not load doctor records. Retrying…'}</p>
+            : renderModuleContent()}
         </main>
       </div>
     </div>

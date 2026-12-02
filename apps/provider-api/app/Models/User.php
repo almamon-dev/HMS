@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Modules\Staff\Infrastructure\Persistence\DoctorModel;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -17,6 +18,13 @@ class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    public function hasVerifiedDoctorProfile(): bool
+    {
+        return DoctorModel::where('user_id', $this->id)
+            ->where('verification_status', 'Verified')
+            ->where('status', 'Active')->exists();
+    }
 
     /**
      * Get the attributes that should be cast.

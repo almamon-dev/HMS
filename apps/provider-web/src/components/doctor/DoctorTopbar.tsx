@@ -1,3 +1,4 @@
+import type { AppointmentDoctor } from '../../services/appointmentApi';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -11,11 +12,18 @@ import {
   UserCog,
 } from 'lucide-react';
 import {
-  CURRENT_DOCTOR,
   DOCTOR_NAV_SECTIONS,
 } from '../../data/doctorPortalData';
 
+const descriptions: Record<string, string> = {
+  'my-appointments': 'Review your bookings and update appointment status.',
+  'my-patients': 'Find patients from your appointments and view their latest booking.',
+  'patient-queue': 'Manage today’s checked-in patients and call the next token.',
+  dashboard: 'Your appointments and patient queue for today.',
+};
+
 interface DoctorTopbarProps {
+  doctor: AppointmentDoctor | null;
   currentModule: string;
   onToggleCollapse: () => void;
   onToggleMobileSidebar: () => void;
@@ -38,7 +46,7 @@ const resolveDoctorModuleTitle = (moduleId: string): string => {
  * Cmd+K quick search, notification triggers, and user pill.
  */
 export const DoctorTopbar: React.FC<DoctorTopbarProps> = ({
-  currentModule,
+  doctor, currentModule,
   onToggleCollapse,
   onToggleMobileSidebar,
   onSelectModule,
@@ -98,9 +106,12 @@ export const DoctorTopbar: React.FC<DoctorTopbarProps> = ({
           <Menu className="w-4 h-4" />
         </button>
 
+        <div className="min-w-0">
         <h1 className="text-sm font-semibold text-slate-800 truncate">
           {moduleTitle}
         </h1>
+          <p className="truncate text-[11px] text-slate-500">{descriptions[currentModule] || doctor?.department}</p>
+        </div>
 
         {/* CarrierDirect / Superadmin Style Search Bar with ⌘K shortcut */}
         <div className="hidden md:block relative w-full max-w-[270px] ml-2">
@@ -170,14 +181,10 @@ export const DoctorTopbar: React.FC<DoctorTopbarProps> = ({
             onClick={() => setShowProfileMenu((prev) => !prev)}
             className="flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-full border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-colors cursor-pointer"
           >
-            <img
-              src={CURRENT_DOCTOR.avatarUrl}
-              alt={CURRENT_DOCTOR.name}
-              className="w-7 h-7 rounded-full object-cover"
-            />
+            <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-800">{doctor?.name.charAt(0) || 'D'}</span>
             <div className="hidden sm:block text-left">
               <div className="text-xs font-semibold text-slate-800 leading-tight">
-                {CURRENT_DOCTOR.name.split(',')[0]}
+                {doctor?.name || 'Doctor portal'}
               </div>
               <div className="text-[10px] text-slate-400 leading-tight">
                 Doctor
@@ -190,10 +197,10 @@ export const DoctorTopbar: React.FC<DoctorTopbarProps> = ({
             <div className="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 z-50 animate-in fade-in duration-100">
               <div className="px-3 py-2 border-b border-slate-100">
                 <div className="text-xs font-bold text-slate-900 truncate">
-                  {CURRENT_DOCTOR.name}
+                  {doctor?.name || 'Doctor portal'}
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">
-                  BMDC: {CURRENT_DOCTOR.bmdcReg}
+                  BMDC: {doctor?.bmdc_number || '—'}
                 </div>
               </div>
 

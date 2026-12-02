@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import { DataTable, DataTableColumn } from '../../common/DataTable';
 type PathologyTab = 'bills' | 'tests' | 'parameters';
 
 export const PathologyDirectory: React.FC = () => {
+  const { doctors } = usePublicDoctors();
   const [activeTab, setActiveTab] = useState<PathologyTab>('bills');
   const [bills, setBills] = useState<PathologyBillRecord[]>(SMART_PATHOLOGY_BILLS);
   const [tests, setTests] = useState<PathologyTestCatalog[]>(PATHOLOGY_TEST_CATALOG);
@@ -48,7 +50,7 @@ export const PathologyDirectory: React.FC = () => {
   // Generate Bill Form State
   const [formPatientName, setFormPatientName] = useState('');
   const [formCaseId, setFormCaseId] = useState('7499');
-  const [formDoctorName, setFormDoctorName] = useState('Dr. Reyan Jain (9011)');
+  const [formDoctorName, setFormDoctorName] = useState('');
   const [formPathologistName, setFormPathologistName] = useState('Dr. Nusrat Jahan (Pathologist)');
   const [selectedTestId, setSelectedTestId] = useState('path-cat-01');
   const [formDiscount, setFormDiscount] = useState(0);
@@ -970,10 +972,10 @@ export const PathologyDirectory: React.FC = () => {
                     onChange={(e) => setFormDoctorName(e.target.value)}
                     className="w-full h-8 px-2 rounded-[3px] border border-slate-300 text-xs focus:outline-hidden focus:border-[#0094b6]"
                   >
-                    <option value="Dr. Reyan Jain (9011)">Dr. Reyan Jain (9011)</option>
-                    <option value="Dr. Amit Singh (9009)">Dr. Amit Singh (9009)</option>
-                    <option value="Dr. Farhana Yasmin (9013)">Dr. Farhana Yasmin (9013)</option>
-                    <option value="Dr. Mahmudul Hasan (9008)">Dr. Mahmudul Hasan (9008)</option>
+                    <option value="" disabled>Select doctor</option>
+                    {doctors.map(d => (
+                      <option key={d.id} value={d.name}>{d.name} ({d.staff_id})</option>
+                    ))}
                   </select>
                 </div>
                 <div>

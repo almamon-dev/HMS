@@ -6,6 +6,9 @@ namespace App\Modules\Appointment\Interfaces\Http;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Appointment\Infrastructure\Persistence\AppointmentModel;
+use App\Modules\Staff\Infrastructure\Persistence\DoctorModel;
+use App\Modules\Staff\Infrastructure\Persistence\DoctorScheduleModel;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +37,8 @@ final class AppointmentController extends Controller
         if ($doctorName === '' || $date === '') {
             return response()->json([
                 'booked_slots' => [],
+                'available_slots' => [],
+                'day_of_week' => null,
                 'next_token_serial' => 'TK-01',
                 'total_booked' => 0,
             ]);
@@ -53,9 +58,37 @@ final class AppointmentController extends Controller
         $nextSerialNumber = $totalCount + 1;
         $nextToken = 'TK-' . str_pad((string) $nextSerialNumber, 2, '0', STR_PAD_LEFT);
 
+        $dayOfWeek = null;
+        try {
+            $dayOfWeek = Carbon::parse($date)->format('l');
+        } catch (\Throwable) {
+            $dayOfWeek = null;
+        }
+
+        $availableSlots = [];
+        $doctor = DoctorModel::query()->where('name', $doctorName)->first();
+        if ($doctor && $dayOfWeek) {
+            $schedules = DoctorScheduleModel::query()
+                ->where('doctor_id', $doctor->id)
+                ->where('day_of_week', $dayOfWeek)
+                ->where('status', 'Active')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($schedules as $schedule) {
+                foreach ($schedule->generateTimeSlots() as $slot) {
+                    if (! in_array($slot, $availableSlots, true)) {
+                        $availableSlots[] = $slot;
+                    }
+                }
+            }
+        }
+
         return response()->json([
             'doctor_name' => $doctorName,
             'appointment_date' => $date,
+            'day_of_week' => $dayOfWeek,
+            'available_slots' => $availableSlots,
             'booked_slots' => $activeRows->pluck('slot_time')->values(),
             'next_token_serial' => $nextToken,
             'total_booked' => $activeRows->count(),
@@ -121,7 +154,7 @@ final class AppointmentController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = AppointmentModel::query();
+        $query = $this->accessibleAppointments($request);
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
@@ -188,10 +221,13 @@ final class AppointmentController extends Controller
         $query = AppointmentModel::query();
 
         $doctorFilter = trim((string) $request->query('doctor_name', ''));
+        $doctor = null;
+        if ($user->role === 'doctor') {
+            $doctor = DoctorModel::where('user_id', $user->id)->firstOrFail();
+            $query = $this->doctorAppointments($doctor);
+        }
         if ($doctorFilter !== '' && strtolower($doctorFilter) !== 'all') {
             $query->where('doctor_name', $doctorFilter);
-        } elseif ($user && $user->role === 'doctor') {
-            $query->where('doctor_name', $user->name);
         }
 
         if ($date = trim((string) $request->query('date', ''))) {
@@ -205,9 +241,48 @@ final class AppointmentController extends Controller
             ->get();
 
         return response()->json([
+            'doctor' => $doctor?->only(['staff_id', 'name', 'department', 'designation', 'chamber_room', 'bmdc_number', 'opd_fee', 'video_fee', 'branches']),
             'appointments' => $appointments,
             'summary' => $this->buildSummary($appointments),
         ]);
+    }
+
+    private function accessibleAppointments(Request $request): \Illuminate\Database\Eloquent\Builder
+    {
+        if ($request->user()->role !== 'doctor') {
+            return AppointmentModel::query();
+        }
+        return $this->doctorAppointments(DoctorModel::where('user_id', $request->user()->id)->firstOrFail());
+    }
+
+    private function doctorAppointments(DoctorModel $doctor): \Illuminate\Database\Eloquent\Builder
+    {
+        $uniqueName = !DoctorModel::where('name', $doctor->name)->where('id', '!=', $doctor->id)->exists();
+        return AppointmentModel::query()->where(function ($q) use ($doctor, $uniqueName) {
+            $q->where('doctor_staff_id', $doctor->staff_id);
+            if ($uniqueName) {
+                $q->orWhere(fn ($legacy) => $legacy->whereNull('doctor_staff_id')->where('doctor_name', $doctor->name));
+            }
+        });
+    }
+
+    public function callNext(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['next_id' => ['required', 'integer']]);
+        $changes = DB::transaction(function () use ($request, $validated) {
+            $doctor = DoctorModel::where('user_id', $request->user()->id)->lockForUpdate()->firstOrFail();
+            $queue = $this->doctorAppointments($doctor)->whereDate('appointment_date', now('Asia/Dhaka')->toDateString());
+            $next = (clone $queue)->whereIn('status', ['Waiting', 'Calling', 'Checked In'])->orderByRaw('length(token_serial)')->orderBy('token_serial')->orderBy('id')->lockForUpdate()->first();
+            abort_unless($next, 409, 'No patients are waiting.');
+            abort_unless($next->id === (int) $validated['next_id'], 409, 'The queue has changed. Please refresh.');
+            $changed = (clone $queue)->whereIn('status', ['In Chamber', 'In Consultation'])->lockForUpdate()->get();
+            foreach ($changed as $current) {
+                $current->update(['status' => 'Completed']);
+            }
+            $next->update(['status' => 'In Chamber']);
+            return $changed->push($next);
+        });
+        return response()->json(['appointments' => $changes]);
     }
 
     /**
@@ -244,6 +319,10 @@ final class AppointmentController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if ($request->user()->role === 'doctor') {
+            $doctor = DoctorModel::where('user_id', $request->user()->id)->firstOrFail();
+            $request->merge(['doctor_name' => $doctor->name, 'department' => $doctor->department, 'doctor_staff_id' => $doctor->staff_id]);
+        }
         $validated = $this->validateBookingPayload($request, isAuthenticated: true);
         $user = $request->user();
         $patientUserId = $validated['patient_user_id'] ?? ($user && $user->role === 'patient' ? $user->id : null);
@@ -261,13 +340,13 @@ final class AppointmentController extends Controller
      */
     public function updateStatus(Request $request, int $id): JsonResponse
     {
-        $appointment = AppointmentModel::find($id);
+        $appointment = $this->accessibleAppointments($request)->find($id);
         if (!$appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
         $validated = $request->validate([
-            'status' => ['sometimes', 'string', 'in:Pending,Approved,Waiting,Calling,In Chamber,In Consultation,Completed,Cancelled,Cancel'],
+            'status' => ['sometimes', 'string', 'in:Pending,Approved,Waiting,Calling,In Chamber,In Consultation,In Diagnostics,Hold,Checked In,Completed,Cancelled,Cancel'],
             'priority' => ['sometimes', 'string', 'in:Normal,Urgent,Very Urgent,Emergency,Low'],
             'payment_status' => ['sometimes', 'string', 'in:Paid,Pending,Free'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
@@ -289,9 +368,9 @@ final class AppointmentController extends Controller
     /**
      * Authenticated endpoint: delete appointment record.
      */
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
-        $appointment = AppointmentModel::find($id);
+        $appointment = $this->accessibleAppointments($request)->find($id);
         if (!$appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }

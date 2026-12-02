@@ -72,9 +72,9 @@ export const DOCTOR_NAV_SECTIONS: DoctorNavSection[] = [
     title: 'Workspace',
     items: [
       { id: 'dashboard', title: 'Dashboard', icon: 'Home', path: '/dashboard/doctor' },
-      { id: 'my-appointments', title: 'My Appointments', icon: 'SquarePen', path: '/dashboard/doctor/appointments', badge: 8, badgeColor: 'bg-emerald-50 text-emerald-700' },
+      { id: 'my-appointments', title: 'My Appointments', icon: 'SquarePen', path: '/dashboard/doctor/appointments', badgeColor: 'bg-emerald-50 text-emerald-700' },
       { id: 'my-patients', title: 'My Patients', icon: 'Accessibility', path: '/dashboard/doctor/patients' },
-      { id: 'patient-queue', title: 'Patient Queue', icon: 'Clock', path: '/dashboard/doctor/queue', badge: 'Live', badgeColor: 'bg-red-50 text-red-600 animate-pulse' },
+      { id: 'patient-queue', title: 'Patient Queue', icon: 'Clock', path: '/dashboard/doctor/queue', badgeColor: 'bg-red-50 text-red-600' },
     ],
   },
   {
@@ -198,11 +198,11 @@ export interface DoctorAppointment {
   tokenNo: string;
   uhid: string;
   patientName: string;
-  age: number;
-  gender: 'Male' | 'Female' | 'Other';
+  age: number | '—';
+  gender: 'Male' | 'Female' | 'Other' | '—';
   slotTime: string;
   type: 'In-Person OPD' | 'Follow-up' | 'Video Teleconsult' | 'Emergency Priority';
-  status: 'Waiting' | 'In Chamber' | 'Checked In' | 'Completed' | 'Scheduled' | 'Cancelled';
+  status: 'Pending' | 'Calling' | 'Hold' | 'In Diagnostics' | 'Waiting' | 'In Chamber' | 'Checked In' | 'Completed' | 'Scheduled' | 'Cancelled';
   chiefComplaint: string;
   contact: string;
   feeStatus: 'Paid' | 'Pending' | 'Hospital Staff';
@@ -439,13 +439,13 @@ export interface DoctorQueueItem {
   tokenNo: string;
   uhid: string;
   patientName: string;
-  age: number;
+  age: number | '—';
   gender: string;
   arrivalTime: string;
   waitTime: string;
   visitType: string;
   status: 'In Chamber' | 'Waiting' | 'In Diagnostics' | 'Hold' | 'Completed';
-  priority: 'Emergency' | 'Senior Citizen' | 'Normal';
+  priority: string;
 }
 
 export const DOCTOR_LIVE_QUEUE: DoctorQueueItem[] = [

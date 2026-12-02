@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../hooks/usePublicDoctors';
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,9 +22,7 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppointmentBookingContext,
-  DEPARTMENT_DOCTORS,
   DIAGNOSTIC_PACKAGES,
-  DoctorOption,
   HOSPITAL_BRANCHES,
   LAB_TEST_ITEMS,
   TIME_SLOTS,
@@ -33,7 +32,6 @@ import {
   resolveDoctorSchedule,
 } from '../../data/appointmentData';
 import {
-  fetchPublicDoctors,
   mapDoctorRecordsToDepartmentMap,
 } from '../../services/doctorApi';
 import {
@@ -81,34 +79,10 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
   initialContext,
   onBack,
 }) => {
-  const [departmentDoctorsMap, setDepartmentDoctorsMap] =
-    useState<Record<string, DoctorOption[]>>(DEPARTMENT_DOCTORS);
+  const { doctors: directory, error: directoryError } = usePublicDoctors();
+  const departmentDoctorsMap = useMemo(() => mapDoctorRecordsToDepartmentMap(directory), [directory]);
   const departments = Object.keys(departmentDoctorsMap);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchPublicDoctors()
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.doctors) && res.doctors.length > 0) {
-          const liveMap = mapDoctorRecordsToDepartmentMap(res.doctors);
-          setDepartmentDoctorsMap((prev) => {
-            const merged: Record<string, DoctorOption[]> = { ...prev };
-            Object.entries(liveMap).forEach(([dept, list]) => {
-              const prevList = merged[dept] || [];
-              merged[dept] = [
-                ...list,
-                ...prevList.filter((p) => !list.some((l) => l.name === p.name)),
-              ];
-            });
-            return merged;
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const doctorBranches = useMemo(() => [...new Set(directory.flatMap(d => d.branches ?? []))], [directory]);
 
   const [visitType, setVisitType] = useState<VisitType | ''>('');
   const [branch, setBranch] = useState<string>('');
@@ -133,65 +107,124 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
   const [bookedTicket, setBookedTicket] = useState<AppointmentRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  const [availableSlots, setAvailableSlots] = useState<string[]>([]);
+  const [slotsDayOfWeek, setSlotsDayOfWeek] = useState<string | null>(null);
+  const [slotsLoading, setSlotsLoading] = useState<boolean>(false);
   const [nextTokenPreview, setNextTokenPreview] = useState<string>('TK-01');
   const [lookupQuery, setLookupQuery] = useState<string>('');
   const [lookupError, setLookupError] = useState<string>('');
   const [isLookingUp, setIsLookingUp] = useState<boolean>(false);
   const [formError, setFormError] = useState<string>('');
+  const [pendingDoctorName, setPendingDoctorName] = useState<string>('');
+  const urlHydratedRef = React.useRef<boolean>(false);
 
   useEffect(() => {
-    // Nothing is pre-selected by default; only values explicitly passed
-    // in via initialContext (e.g. from a doctor/package card) are applied.
-    const nextVisit = initialContext?.visitType ?? '';
-    const nextBranch =
-      initialContext?.branch &&
-        (HOSPITAL_BRANCHES as readonly string[]).includes(initialContext.branch)
-        ? initialContext.branch
+    const params = new URLSearchParams(window.location.search);
+    const paramVisit = params.get('visitType');
+    const validVisit: VisitType | '' =
+      paramVisit === 'opd' || paramVisit === 'tele' || paramVisit === 'diagnostic'
+        ? paramVisit
         : '';
-    const nextDepartment =
-      initialContext?.department && DEPARTMENT_DOCTORS[initialContext.department]
-        ? initialContext.department
-        : '';
-    const deptDoctors = nextDepartment ? DEPARTMENT_DOCTORS[nextDepartment] : [];
-    const matchedIdx = initialContext?.doctorName
-      ? deptDoctors.findIndex((d) => d.name === initialContext.doctorName)
-      : -1;
+
+    const nextVisit = initialContext?.visitType ?? validVisit;
+    const nextBranch = initialContext?.branch ?? params.get('branch') ?? '';
+    const nextDepartment = initialContext?.department ?? params.get('department') ?? '';
+    const nextDoctorName = initialContext?.doctorName ?? params.get('doctor') ?? '';
+    const nextTestName = initialContext?.testName ?? params.get('test') ?? '';
+    const nextPackageName = initialContext?.packageName ?? params.get('package') ?? '';
+    const nextDate = initialContext?.date ?? params.get('date') ?? '';
+    const nextSlot = params.get('slot') ?? '';
 
     setVisitType(nextVisit);
     setBranch(nextBranch);
     setDepartment(nextDepartment);
-    setDoctorIndex(matchedIdx);
+    setPendingDoctorName(nextDoctorName);
+    setDoctorIndex(-1);
 
     setTestName('');
     setPackageName('');
     if (
-      initialContext?.testName &&
-      LAB_TEST_ITEMS.some((t) => t.name === initialContext.testName)
+      nextTestName &&
+      LAB_TEST_ITEMS.some((t) => t.name === nextTestName)
     ) {
       setDiagnosticMode('test');
-      setTestName(initialContext.testName);
+      setTestName(nextTestName);
     } else if (
-      initialContext?.packageName &&
-      DIAGNOSTIC_PACKAGES.some((p) => p.name === initialContext.packageName)
+      nextPackageName &&
+      DIAGNOSTIC_PACKAGES.some((p) => p.name === nextPackageName)
     ) {
       setDiagnosticMode('package');
-      setPackageName(initialContext.packageName);
+      setPackageName(nextPackageName);
     }
 
-    setDate(initialContext?.date || '');
+    setDate(nextDate);
     setSelectedScheduleDay('');
-    setTimeSlot('');
+    setTimeSlot(nextSlot);
     setFormError('');
     setBookingRef(null);
     setBookedTicket(null);
+    urlHydratedRef.current = true;
   }, [initialContext]);
+
+  useEffect(() => {
+    if (pendingDoctorName && department) {
+      const index = departmentDoctorsMap[department]?.findIndex(d => d.name === pendingDoctorName);
+      if (index !== undefined && index >= 0) {
+        setDoctorIndex(index);
+      }
+    }
+  }, [pendingDoctorName, departmentDoctorsMap, department]);
 
   const doctors = department ? departmentDoctorsMap[department] ?? [] : [];
   const selectedDoctor = doctorIndex >= 0 ? doctors[doctorIndex] : undefined;
-  const doctorSchedules = useMemo(
-    () => (selectedDoctor ? resolveDoctorSchedule(selectedDoctor) : []),
-    [selectedDoctor]
-  );
+
+  useEffect(() => {
+    if (!urlHydratedRef.current || window.location.pathname !== '/appointment') {
+      return;
+    }
+    const params = new URLSearchParams();
+    if (visitType) params.set('visitType', visitType);
+    if (branch) params.set('branch', branch);
+    if (department) params.set('department', department);
+    if (selectedDoctor?.name) params.set('doctor', selectedDoctor.name);
+    if (visitType === 'diagnostic' && diagnosticMode === 'package' && packageName) {
+      params.set('package', packageName);
+    }
+    if (visitType === 'diagnostic' && diagnosticMode === 'test' && testName) {
+      params.set('test', testName);
+    }
+    if (date) params.set('date', date);
+    if (timeSlot) params.set('slot', timeSlot);
+    if (bookedTicket?.ticket_no) params.set('ticket', bookedTicket.ticket_no);
+
+    const query = params.toString();
+    const nextUrl = query ? `/appointment?${query}` : '/appointment';
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [
+    visitType,
+    branch,
+    department,
+    selectedDoctor?.name,
+    diagnosticMode,
+    packageName,
+    testName,
+    date,
+    timeSlot,
+    bookedTicket?.ticket_no,
+  ]);
+  const doctorSchedules = useMemo(() => {
+    if (!selectedDoctor) return [];
+    if (selectedDoctor.schedules && selectedDoctor.schedules.length > 0) {
+      return selectedDoctor.schedules.map((s) => ({
+        type: s.session,
+        day: s.day_of_week,
+        time: s.time_range,
+      }));
+    }
+    return resolveDoctorSchedule(selectedDoctor);
+  }, [selectedDoctor]);
 
   const selectedPackage = DIAGNOSTIC_PACKAGES.find(
     (p) => p.name === packageName
@@ -215,6 +248,7 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
 
   const handleDepartmentChange = (dept: string) => {
     setDepartment(dept);
+    setPendingDoctorName('');
     setDoctorIndex(-1);
     setSelectedScheduleDay('');
   };
@@ -235,22 +269,32 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
 
     if (!activeDoctorName || !date) {
       setBookedSlots([]);
+      setAvailableSlots([]);
+      setSlotsDayOfWeek(null);
       setNextTokenPreview('TK-01');
       return;
     }
 
     let cancelled = false;
+    setSlotsLoading(true);
     fetchBookedSlots(activeDoctorName, date)
       .then((res) => {
         if (!cancelled) {
           setBookedSlots(res.booked_slots || []);
+          setAvailableSlots(res.available_slots || []);
+          setSlotsDayOfWeek(res.day_of_week ?? null);
           setNextTokenPreview(res.next_token_serial || 'TK-01');
         }
       })
       .catch(() => {
         if (!cancelled) {
           setBookedSlots([]);
+          setAvailableSlots([]);
+          setSlotsDayOfWeek(null);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
       });
 
     return () => {
@@ -292,6 +336,10 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
       setFormError('Please select a chamber slot.');
       return;
     }
+    if (visitType !== 'diagnostic' && !selectedDoctor) {
+      setFormError('Please select an available doctor.');
+      return;
+    }
     if (!patientName.trim() || !phone.trim()) {
       setFormError('Please enter patient name and mobile number.');
       return;
@@ -302,7 +350,7 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
         ? diagnosticMode === 'test'
           ? selectedTest?.name || 'Diagnostic Lab'
           : selectedPackage?.name || 'Diagnostic Package'
-        : selectedDoctor?.name || 'Duty Specialist';
+        : selectedDoctor?.name || '';
 
     const activeDepartment =
       visitType === 'diagnostic'
@@ -329,6 +377,7 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
         branch_name: branch || 'Dhaka Main Campus',
         department: activeDepartment,
         doctor_name: activeDoctorName,
+        doctor_staff_id: visitType === 'diagnostic' ? null : selectedDoctor?.staffId,
         chamber_room:
           visitType === 'tele'
             ? 'Tele-OPD Virtual Room'
@@ -359,6 +408,7 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
 
   return (
     <main className="flex-1 bg-[#f8faf9]">
+      {directoryError && <p role="alert" className="px-4 text-sm text-rose-700">{directoryError}</p>}
       {/* Slim Minimal Page Header with Dynamic Theme based on Service */}
       <section
         className={`text-white py-5 sm:py-6 ${
@@ -622,7 +672,7 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                       <option value="" disabled>
                         Select branch
                       </option>
-                      {HOSPITAL_BRANCHES.map((item) => (
+                      {(visitType === 'diagnostic' ? HOSPITAL_BRANCHES : doctorBranches).map((item) => (
                         <option key={item} value={item}>
                           {item} Campus
                         </option>
@@ -916,46 +966,83 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                   />
                 </div>
 
-                {/* Chamber Slot on New Line */}
-                {(date || selectedDoctor) && (
+                {/* Chamber Slot on New Line (shown only after a date is selected) */}
+                {date && (
                   <div className="pt-0.5">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <label className="block text-xs font-semibold text-slate-700">
                         Chamber Slot *
                       </label>
-                      <span className="text-[11px] font-semibold text-[#006a4e] bg-[#edf6f2] px-2 py-0.5 rounded-[3px]">
-                        Next Token: {nextTokenPreview}
-                      </span>
+                      {date && timeSlot && (
+                        <span className="text-[11px] font-semibold text-[#006a4e] bg-[#edf6f2] px-2 py-0.5 rounded-[3px]">
+                          Next Token: {nextTokenPreview}
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {TIME_SLOTS.map((slot) => {
-                        const active = timeSlot === slot;
-                        const isBooked = bookedSlots.some(
-                          (b) => b.toLowerCase() === slot.toLowerCase(),
-                        );
-                        return (
-                          <button
-                            type="button"
-                            key={slot}
-                            disabled={isBooked}
-                            onClick={() => {
-                              setTimeSlot(slot);
-                              setFormError('');
-                            }}
-                            className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs font-semibold transition-colors ${
-                              isBooked
-                                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
-                                : active
-                                  ? 'bg-[#0094b6] border-[#0094b6] text-white cursor-pointer'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:border-[#0094b6]/50 cursor-pointer'
-                            }`}
-                          >
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>{slot}</span>
-                            {isBooked && <span className="text-[10px] no-underline">(Booked)</span>}
-                          </button>
-                        );
-                      })}
+                      {(() => {
+                        if (visitType !== 'diagnostic' && !selectedDoctor) {
+                          return (
+                            <p className="text-xs text-slate-500">
+                              Please select a specialist doctor above to view their chamber slots for this date.
+                            </p>
+                          );
+                        }
+                        if (visitType !== 'diagnostic' && !date) {
+                          return (
+                            <p className="text-xs text-slate-500">
+                              Please select a preferred date above to view available chamber slots.
+                            </p>
+                          );
+                        }
+                        if (slotsLoading) {
+                          return (
+                            <p className="text-xs text-slate-500">
+                              Loading available slots...
+                            </p>
+                          );
+                        }
+                        const slotsToRender =
+                          visitType === 'diagnostic' ? TIME_SLOTS : availableSlots;
+
+                        if (slotsToRender.length === 0) {
+                          return (
+                            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-[3px] px-3 py-2">
+                              No active chamber slots found for {selectedDoctor?.name} on{' '}
+                              {slotsDayOfWeek || 'this date'}. Please choose another date or click a day in the doctor&apos;s schedule above.
+                            </p>
+                          );
+                        }
+
+                        return slotsToRender.map((slot) => {
+                          const active = timeSlot === slot;
+                          const isBooked = bookedSlots.some(
+                            (b) => b.toLowerCase() === slot.toLowerCase(),
+                          );
+                          return (
+                            <button
+                              type="button"
+                              key={slot}
+                              disabled={isBooked}
+                              onClick={() => {
+                                setTimeSlot(slot);
+                                setFormError('');
+                              }}
+                              className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs font-semibold transition-colors ${
+                                isBooked
+                                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
+                                  : active
+                                    ? 'bg-[#0094b6] border-[#0094b6] text-white cursor-pointer'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:border-[#0094b6]/50 cursor-pointer'
+                              }`}
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>{slot}</span>
+                              {isBooked && <span className="text-[10px] no-underline">(Booked)</span>}
+                            </button>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 )}

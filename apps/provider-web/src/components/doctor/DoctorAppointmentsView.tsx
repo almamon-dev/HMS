@@ -1,3 +1,4 @@
+import { mapApiToDoctorAppointment } from './doctorWorkspaceData';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -10,15 +11,15 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  DOCTOR_APPOINTMENTS,
+
   DoctorAppointment,
 } from '../../data/doctorPortalData';
 import {
   AppointmentRecord,
   createAuthenticatedAppointment,
-  fetchDoctorAppointments,
+  AppointmentDoctor,
   updateAppointmentStatus,
 } from '../../services/appointmentApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
@@ -26,46 +27,21 @@ import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 import { TableActionButtons } from '../common/TableActionButtons';
 
-function mapApiToDoctorAppointment(item: AppointmentRecord): DoctorAppointment {
-  const mappedStatus = (
-    ['In Chamber', 'Waiting', 'Completed', 'Scheduled', 'Cancelled'].includes(item.status)
-      ? item.status
-      : item.status === 'Approved'
-        ? 'Scheduled'
-        : 'Waiting'
-  ) as DoctorAppointment['status'];
-
-  return {
-    id: String(item.id),
-    tokenNo: item.token_serial,
-    uhid: item.patient_uhid || item.ticket_no,
-    patientName: item.patient_name,
-    age: item.age || 35,
-    gender: (['Male', 'Female', 'Other'].includes(item.gender || '')
-      ? item.gender
-      : 'Male') as DoctorAppointment['gender'],
-    slotTime: item.slot_time,
-    type:
-      item.visit_type === 'Video Teleconsult'
-        ? 'Video Teleconsult'
-        : 'In-Person OPD',
-    status: mappedStatus,
-    chiefComplaint: item.notes || `Ticket ${item.ticket_no} (${item.department})`,
-    contact: item.phone,
-    feeStatus: item.payment_status === 'Paid' ? 'Paid' : 'Pending',
-  };
-}
-
 interface DoctorAppointmentsViewProps {
+  records: AppointmentRecord[];
+  doctor: AppointmentDoctor | null;
+  onSaved: (record: AppointmentRecord) => void;
   onStartConsultation: (appointment: DoctorAppointment) => void;
   onOpenPrescription: (appointment: DoctorAppointment) => void;
 }
 
 export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
+  records, doctor, onSaved,
   onStartConsultation,
   onOpenPrescription,
 }) => {
-  const [appointments, setAppointments] = useState<DoctorAppointment[]>(DOCTOR_APPOINTMENTS);
+  const appointments = useMemo(() => records.map(mapApiToDoctorAppointment), [records]);
+  const [error, setError] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedAppointment, setSelectedAppointment] = useState<DoctorAppointment | null>(null);
@@ -80,22 +56,6 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
   const [newType, setNewType] = useState<DoctorAppointment['type']>('In-Person OPD');
   const [newChiefComplaint, setNewChiefComplaint] = useState('');
   const [newContact, setNewContact] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchDoctorAppointments()
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.appointments)) {
-          setAppointments(res.appointments.map(mapApiToDoctorAppointment));
-        }
-      })
-      .catch(() => {
-        // Keep fallback data if API is unreachable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // 4 KPI Summary Cards matching PatientDirectory style
   const stats = useMemo(() => {
@@ -116,45 +76,35 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
 
   const handleAddNewAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPatientName.trim()) return;
+    if (!newPatientName.trim() || !doctor) return;
+    setError('');
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
     try {
       const created = await createAuthenticatedAppointment({
         patient_name: newPatientName.trim(),
         patient_uhid: newUhid.trim() || null,
-        phone: newContact.trim() || '+880 1700-000000',
-        age: Number(newAge) || 40,
+        phone: newContact.trim(),
+        age: newAge ? Number(newAge) : null,
         gender: newGender,
         visit_type: newType,
-        branch_name: 'Dhaka Main Campus',
-        department: 'Cardiology',
-        doctor_name: 'Prof. Dr. Tanvir Ahmed',
+        branch_name: doctor.branches?.[0],
+        department: doctor.department,
+        doctor_name: doctor.name,
+        doctor_staff_id: doctor.staff_id,
+        chamber_room: doctor.chamber_room,
         appointment_date: todayStr,
         slot_time: newSlotTime,
         source: 'Reception',
-        fee_amount: 1200,
+        fee_amount: newType === 'Video Teleconsult' ? doctor.video_fee : doctor.opd_fee,
         payment_status: 'Paid',
         status: 'Waiting',
-        notes: newChiefComplaint.trim() || 'Routine cardiac consultation',
+        notes: newChiefComplaint.trim() || null,
       });
-      setAppointments((prev) => [mapApiToDoctorAppointment(created), ...prev]);
-    } catch {
-      const newApt: DoctorAppointment = {
-        id: `apt-${Date.now()}`,
-        tokenNo: `#${appointments.length + 1}`,
-        uhid: newUhid || `UHID-2024-${Math.floor(1000 + Math.random() * 9000)}`,
-        patientName: newPatientName.trim(),
-        age: Number(newAge) || 40,
-        gender: newGender,
-        slotTime: newSlotTime,
-        type: newType,
-        status: 'Scheduled',
-        chiefComplaint: newChiefComplaint || 'Routine cardiac consultation',
-        contact: newContact || '+880 1700-000000',
-        feeStatus: 'Paid',
-      };
-      setAppointments([newApt, ...appointments]);
+      onSaved(created);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the appointment.');
+      return;
     }
 
     setShowAddModal(false);
@@ -165,19 +115,14 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
     setNewContact('');
   };
 
-  const handleUpdateStatus = (id: string, newStatus: DoctorAppointment['status']) => {
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
-    );
-    if (selectedAppointment && selectedAppointment.id === id) {
-      setSelectedAppointment((prev) => (prev ? { ...prev, status: newStatus } : null));
-    }
-
-    const numericId = Number(id);
-    if (!Number.isNaN(numericId) && numericId > 0) {
-      updateAppointmentStatus(numericId, {
-        status: newStatus === 'Scheduled' ? 'Approved' : newStatus,
-      }).catch(() => {});
+  const handleUpdateStatus = async (id: string, status: DoctorAppointment['status']) => {
+    try {
+      const updated = await updateAppointmentStatus(Number(id), { status: status === 'Scheduled' ? 'Approved' : status });
+      onSaved(updated);
+      if (selectedAppointment?.id === id) setSelectedAppointment(mapApiToDoctorAppointment(updated));
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update the appointment.');
     }
   };
 
@@ -323,10 +268,8 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
 
           <TableActionButtons
             onView={() => setSelectedAppointment(r)}
-            onEdit={() => onOpenPrescription(r)}
             onDelete={() => {}}
             viewTitle="View appointment details"
-            editTitle="Write prescription"
             deleteTitle="Cancel appointment"
           />
         </div>
@@ -367,6 +310,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
 
   return (
     <div className="space-y-2">
+      {error && <p role="alert">{error}</p>}
       {/* 4 Summary Metric Cards matching PatientDirectory format */}
       <SummaryCardGrid>
         <SummaryCard
@@ -374,7 +318,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
           icon={CalendarCheck}
           iconColor="text-[#006a4e]"
           value={stats.total}
-          subtitle="Today's outpatient schedule"
+          subtitle="Across all appointment dates"
         />
         <SummaryCard
           title="Inside Chamber"
@@ -511,7 +455,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
         headerActions={
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
+            disabled={!doctor} onClick={() => setShowAddModal(true)}
             className="h-8 px-3 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -580,7 +524,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={newContact}
+                    required minLength={6} value={newContact}
                     onChange={(e) => setNewContact(e.target.value)}
                     placeholder="+880 17XX-XXXXXX"
                     className="w-full h-8 px-2.5 rounded-[3px] border border-slate-300 text-slate-800 focus:outline-hidden focus:border-[#006a4e]"

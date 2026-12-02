@@ -158,7 +158,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({
               <p className="text-[11px] text-slate-500 truncate">
                 Signed in as{' '}
                 <span className="font-semibold text-[#006a4e]">
-                  {role.email || `${role.id}@hospital.local`}
+                  {role.email}
                 </span>
               </p>
             </div>
@@ -182,7 +182,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({
         </header>
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto">
-          {role.id === 'admin' && activeNav === 'approvals' ? <DoctorAccountsPanel reviewOnly /> : <>
+          {role.id === 'admin' && activeNav === 'doctor-accounts' ? <DoctorAccountsPanel reviewOnly /> : <>
           {/* 4 Role KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {workspace.kpis.map((kpi) => (

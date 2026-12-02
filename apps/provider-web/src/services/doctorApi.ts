@@ -4,6 +4,21 @@ import type { DoctorOption } from '../data/appointmentData';
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
 
+export interface DoctorScheduleRecord {
+  id: number;
+  doctor_id: number;
+  day_of_week: string;
+  session: string;
+  branch: string;
+  room: string | null;
+  time_range: string;
+  slot_duration_minutes: number;
+  max_patients: number;
+  booked_count?: number;
+  status: 'Active' | 'On Leave' | string;
+  generated_slots?: string[];
+}
+
 export interface DoctorRecord {
   id: number;
   user_id: number | null;
@@ -28,6 +43,7 @@ export interface DoctorRecord {
   graduation_year?: number;
   has_documents?: number;
   rejection_reason?: string | null;
+  schedules?: DoctorScheduleRecord[];
   user?: {
     id: number;
     email: string;
@@ -222,21 +238,75 @@ export function mapDoctorRecordsToDepartmentMap(
     const dept = doc.department || 'General Medicine';
     if (!grouped[dept]) grouped[dept] = [];
     grouped[dept].push({
+      staffId: doc.staff_id,
       name: doc.name,
       title: doc.title,
       designation: (doc.designation || 'Consultant') as DoctorOption['designation'],
       room: doc.chamber_room,
-      fee: `৳${Number(doc.opd_fee || 1200).toLocaleString()}`,
-      videoFee: `৳${Number(doc.video_fee || 1000).toLocaleString()}`,
-      experience: `${doc.experience_years || 8}+ yrs`,
-      branches: (doc.branches && doc.branches.length > 0
-        ? doc.branches
-        : ['Dhanmondi Main']) as DoctorOption['branches'],
-      days: (doc.days && doc.days.length > 0
-        ? doc.days
-        : ['Saturday', 'Monday', 'Wednesday']) as DoctorOption['days'],
+      fee: `৳${Number(doc.opd_fee).toLocaleString()}`,
+      videoFee: `৳${Number(doc.video_fee).toLocaleString()}`,
+      experience: `${doc.experience_years}+ yrs`,
+      branches: (doc.branches ?? []) as DoctorOption['branches'],
+      days: (doc.days ?? []) as DoctorOption['days'],
+      schedules: doc.schedules ?? [],
     });
   });
   return grouped;
+}
+
+export async function fetchDoctorSchedules(): Promise<DoctorScheduleRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/schedules`, {
+    headers: authHeaders(),
+  });
+  const data = await parseJson<{ schedules: DoctorScheduleRecord[] }>(res);
+  return data.schedules ?? [];
+}
+
+export async function createDoctorSchedule(payload: {
+  day_of_week: string;
+  session: string;
+  branch: string;
+  room?: string;
+  time_range: string;
+  slot_duration_minutes?: number;
+  max_patients?: number;
+}): Promise<DoctorScheduleRecord> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/schedules`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJson<{ schedule: DoctorScheduleRecord }>(res);
+  return data.schedule;
+}
+
+export async function updateDoctorSchedule(
+  id: number,
+  payload: Partial<{
+    day_of_week: string;
+    session: string;
+    branch: string;
+    room: string;
+    time_range: string;
+    slot_duration_minutes: number;
+    max_patients: number;
+    status: 'Active' | 'On Leave';
+  }>,
+): Promise<DoctorScheduleRecord> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/schedules/${id}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJson<{ schedule: DoctorScheduleRecord }>(res);
+  return data.schedule;
+}
+
+export async function deleteDoctorSchedule(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/schedules/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  await parseJson<{ message: string }>(res);
 }
 

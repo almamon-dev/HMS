@@ -6,7 +6,9 @@ namespace App\Modules\Staff\Interfaces\Http;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Appointment\Infrastructure\Persistence\AppointmentModel;
 use App\Modules\Staff\Infrastructure\Persistence\DoctorModel;
+use App\Modules\Staff\Infrastructure\Persistence\DoctorScheduleModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +37,13 @@ final class DoctorController extends Controller
             });
         }
 
-        $doctors = $query->orderBy('department')->orderBy('name')->get()
+        $doctors = $query
+            ->with(['schedules' => function ($q): void {
+                $q->where('status', 'Active')->orderBy('id');
+            }])
+            ->orderBy('department')
+            ->orderBy('name')
+            ->get()
             ->makeHidden(['bmdc_number', 'qualification', 'institution', 'graduation_year']);
 
         return response()->json([
@@ -401,5 +409,169 @@ final class DoctorController extends Controller
         });
 
         return response()->json(['message' => 'Doctor removed.']);
+    }
+
+    /**
+     * Doctor workstation: list all chamber schedule slots for the logged-in doctor.
+     */
+    public function mySchedules(Request $request): JsonResponse
+    {
+        $doctor = DoctorModel::where('user_id', $request->user()?->id)->first();
+        if (! $doctor) {
+            return response()->json(['schedules' => []]);
+        }
+
+        $schedules = DoctorScheduleModel::query()
+            ->where('doctor_id', $doctor->id)
+            ->orderBy('id')
+            ->get();
+
+        $activeAppointments = AppointmentModel::query()
+            ->where('doctor_name', $doctor->name)
+            ->whereNotIn('status', ['Cancelled', 'Cancel'])
+            ->get(['appointment_date']);
+
+        $weekdayCounts = [];
+        foreach ($activeAppointments as $apt) {
+            if ($apt->appointment_date) {
+                $dayName = \Carbon\Carbon::parse($apt->appointment_date)->format('l');
+                $weekdayCounts[$dayName] = ($weekdayCounts[$dayName] ?? 0) + 1;
+            }
+        }
+
+        $enriched = $schedules->map(function (DoctorScheduleModel $slot) use ($weekdayCounts): array {
+            return [
+                'id' => $slot->id,
+                'doctor_id' => $slot->doctor_id,
+                'day_of_week' => $slot->day_of_week,
+                'session' => $slot->session,
+                'branch' => $slot->branch,
+                'room' => $slot->room,
+                'time_range' => $slot->time_range,
+                'slot_duration_minutes' => $slot->slot_duration_minutes,
+                'max_patients' => $slot->max_patients,
+                'booked_count' => $weekdayCounts[$slot->day_of_week] ?? 0,
+                'status' => $slot->status,
+                'generated_slots' => $slot->generateTimeSlots(),
+            ];
+        });
+
+        return response()->json(['schedules' => $enriched]);
+    }
+
+    /**
+     * Doctor workstation: create a new chamber schedule slot for the logged-in doctor.
+     */
+    public function storeSchedule(Request $request): JsonResponse
+    {
+        $doctor = DoctorModel::where('user_id', $request->user()?->id)->first();
+        if (! $doctor) {
+            return response()->json(['message' => 'Doctor profile not found for this account.'], 404);
+        }
+
+        $data = $request->validate([
+            'day_of_week' => ['required', 'string', 'in:Saturday,Sunday,Monday,Tuesday,Wednesday,Thursday,Friday'],
+            'session' => ['required', 'string', 'max:60'],
+            'branch' => ['required', 'string', 'max:120'],
+            'room' => ['nullable', 'string', 'max:120'],
+            'time_range' => ['required', 'string', 'max:60'],
+            'slot_duration_minutes' => ['nullable', 'integer', 'min:5', 'max:120'],
+            'max_patients' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'status' => ['nullable', 'string', 'in:Active,On Leave'],
+        ]);
+
+        $schedule = DoctorScheduleModel::create([
+            'doctor_id' => $doctor->id,
+            'day_of_week' => $data['day_of_week'],
+            'session' => trim($data['session']),
+            'branch' => trim($data['branch']),
+            'room' => trim((string) ($data['room'] ?? ($doctor->chamber_room ?: 'Chamber 302'))),
+            'time_range' => trim($data['time_range']),
+            'slot_duration_minutes' => (int) ($data['slot_duration_minutes'] ?? 10),
+            'max_patients' => (int) ($data['max_patients'] ?? 20),
+            'status' => $data['status'] ?? 'Active',
+        ]);
+
+        $this->syncDoctorDaysFromSchedules($doctor);
+
+        return response()->json([
+            'message' => 'Chamber schedule slot created.',
+            'schedule' => array_merge($schedule->toArray(), [
+                'booked_count' => 0,
+                'generated_slots' => $schedule->generateTimeSlots(),
+            ]),
+        ], 201);
+    }
+
+    /**
+     * Doctor workstation: update or toggle status on a chamber schedule slot.
+     */
+    public function updateSchedule(Request $request, int $id): JsonResponse
+    {
+        $doctor = DoctorModel::where('user_id', $request->user()?->id)->first();
+        if (! $doctor) {
+            return response()->json(['message' => 'Doctor profile not found.'], 404);
+        }
+
+        $schedule = DoctorScheduleModel::where('id', $id)->where('doctor_id', $doctor->id)->first();
+        if (! $schedule) {
+            return response()->json(['message' => 'Schedule slot not found.'], 404);
+        }
+
+        $data = $request->validate([
+            'day_of_week' => ['sometimes', 'string', 'in:Saturday,Sunday,Monday,Tuesday,Wednesday,Thursday,Friday'],
+            'session' => ['sometimes', 'string', 'max:60'],
+            'branch' => ['sometimes', 'string', 'max:120'],
+            'room' => ['nullable', 'string', 'max:120'],
+            'time_range' => ['sometimes', 'string', 'max:60'],
+            'slot_duration_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
+            'max_patients' => ['sometimes', 'integer', 'min:1', 'max:200'],
+            'status' => ['sometimes', 'string', 'in:Active,On Leave'],
+        ]);
+
+        $schedule->update($data);
+        $this->syncDoctorDaysFromSchedules($doctor);
+
+        return response()->json([
+            'message' => 'Schedule slot updated.',
+            'schedule' => array_merge($schedule->fresh()->toArray(), [
+                'generated_slots' => $schedule->generateTimeSlots(),
+            ]),
+        ]);
+    }
+
+    /**
+     * Doctor workstation: delete a chamber schedule slot.
+     */
+    public function destroySchedule(Request $request, int $id): JsonResponse
+    {
+        $doctor = DoctorModel::where('user_id', $request->user()?->id)->first();
+        if (! $doctor) {
+            return response()->json(['message' => 'Doctor profile not found.'], 404);
+        }
+
+        $schedule = DoctorScheduleModel::where('id', $id)->where('doctor_id', $doctor->id)->first();
+        if (! $schedule) {
+            return response()->json(['message' => 'Schedule slot not found.'], 404);
+        }
+
+        $schedule->delete();
+        $this->syncDoctorDaysFromSchedules($doctor);
+
+        return response()->json(['message' => 'Schedule slot deleted.']);
+    }
+
+    private function syncDoctorDaysFromSchedules(DoctorModel $doctor): void
+    {
+        $activeDays = DoctorScheduleModel::query()
+            ->where('doctor_id', $doctor->id)
+            ->where('status', 'Active')
+            ->pluck('day_of_week')
+            ->unique()
+            ->values()
+            ->all();
+
+        $doctor->days = $activeDays;
+        $doctor->save();
     }
 }

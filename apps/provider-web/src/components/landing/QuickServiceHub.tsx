@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../hooks/usePublicDoctors';
 import {
   Activity,
   Award,
@@ -14,19 +15,16 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AppointmentBookingContext,
   CONSULTATION_DAYS,
-  DEPARTMENT_DOCTORS,
   DIAGNOSTIC_PACKAGES,
   DoctorDesignation,
-  DoctorOption,
   HOSPITAL_BRANCHES,
   LAB_TEST_ITEMS,
 } from '../../data/appointmentData';
 import {
-  fetchPublicDoctors,
   mapDoctorRecordsToDepartmentMap,
 } from '../../services/doctorApi';
 
@@ -286,36 +284,8 @@ export const QuickServiceHub: React.FC<QuickServiceHubProps> = ({
   const [testBranch, setTestBranch] = useState('');
   const [testCategory, setTestCategory] = useState('');
   const [testQuery, setTestQuery] = useState('');
-  const [departmentDoctorsMap, setDepartmentDoctorsMap] =
-    useState<Record<string, DoctorOption[]>>(DEPARTMENT_DOCTORS);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchPublicDoctors()
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.doctors) && res.doctors.length > 0) {
-          const liveMap = mapDoctorRecordsToDepartmentMap(res.doctors);
-          setDepartmentDoctorsMap((prev) => {
-            const merged: Record<string, DoctorOption[]> = { ...prev };
-            Object.entries(liveMap).forEach(([dept, list]) => {
-              const existingNames = new Set((merged[dept] || []).map((d) => d.name));
-              const newOnes = list.filter((d) => !existingNames.has(d.name));
-              merged[dept] = [...list, ...(merged[dept] || []).filter((d) => !list.some((l) => l.name === d.name))];
-              if (newOnes.length === 0 && !merged[dept]) {
-                merged[dept] = list;
-              }
-            });
-            return merged;
-          });
-        }
-      })
-      .catch(() => {
-        // Keep static fallback if API is offline
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { doctors: directory, error: directoryError } = usePublicDoctors();
+  const departmentDoctorsMap = useMemo(() => mapDoctorRecordsToDepartmentMap(directory), [directory]);
 
   const allDoctors = useMemo(
     () =>
@@ -482,6 +452,7 @@ export const QuickServiceHub: React.FC<QuickServiceHubProps> = ({
       aria-label="Quick Doctor Finder and Test Prices"
       className="bg-white pb-6"
     >
+      {directoryError && <p role="alert" className="px-4 text-sm text-rose-700">{directoryError}</p>}
       <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="-mt-12 sm:-mt-16 relative z-20 rounded-[3px] bg-white p-3 sm:p-4 space-y-2.5">
           {/* Top 3 Full-Width Equal Tabs (Distinct Color for Each Service) */}
@@ -519,7 +490,7 @@ export const QuickServiceHub: React.FC<QuickServiceHubProps> = ({
                     className={DOCK_SELECT_CLASS}
                   >
                     <option value="">Select Branch</option>
-                    {HOSPITAL_BRANCHES.map((b) => (
+                    {[...new Set(allDoctors.flatMap(d => d.branches))].map((b) => (
                       <option key={b} value={b}>
                         {b}
                       </option>
@@ -536,7 +507,7 @@ export const QuickServiceHub: React.FC<QuickServiceHubProps> = ({
                     className={DOCK_SELECT_CLASS}
                   >
                     <option value="">Select Specialization</option>
-                    {Object.keys(DEPARTMENT_DOCTORS).map((dept) => (
+                    {Object.keys(departmentDoctorsMap).map((dept) => (
                       <option key={dept} value={dept}>
                         {dept}
                       </option>

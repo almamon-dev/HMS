@@ -15,6 +15,7 @@ class AppointmentTicketTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $this->seed(\Database\Seeders\DoctorSeeder::class);
     }
 
     public function test_public_booking_generates_ticket_and_sequential_token(): void
@@ -105,6 +106,23 @@ class AppointmentTicketTest extends TestCase
 
         $update->assertStatus(200)
             ->assertJsonPath('appointment.status', 'Completed');
+    }
+
+    public function test_call_next_persists_the_current_doctors_queue_and_rejects_a_stale_token(): void
+    {
+        $doctor = User::where('email', 'doctor@hospital.local')->firstOrFail();
+        $this->actingAs($doctor, 'sanctum');
+        $waiting = AppointmentModel::where('doctor_staff_id', 'DOC-CARD-01')->where('status', 'Waiting')->firstOrFail();
+        $current = AppointmentModel::where('doctor_staff_id', 'DOC-CARD-01')->where('status', 'In Chamber')->firstOrFail();
+        foreach ([$waiting, $current] as $appointment) {
+            $appointment->update(['appointment_date' => now('Asia/Dhaka')->toDateString()]);
+        }
+        $this->getJson('/api/v1/doctor/appointments')->assertOk()->assertJsonPath('doctor.staff_id', 'DOC-CARD-01')
+            ->assertJsonMissing(['doctor_staff_id' => 'DOC-NEUR-02']);
+        $this->postJson('/api/v1/doctor/queue/call-next', ['next_id' => $waiting->id])->assertOk();
+        $this->assertSame('In Chamber', $waiting->fresh()->status);
+        $this->assertSame('Completed', $current->fresh()->status);
+        $this->postJson('/api/v1/doctor/queue/call-next', ['next_id' => $waiting->id])->assertConflict();
     }
 
     public function test_patient_portal_lists_own_appointments_and_creates_ticket(): void

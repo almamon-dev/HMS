@@ -7,7 +7,7 @@ export interface AuthSession {
   loginAt: number;
 }
 
-const AUTH_STORAGE_KEY = 'green_hospital_auth_session';
+export const AUTH_STORAGE_KEY = 'green_hospital_auth_session';
 
 /**
  * Retrieves the currently authenticated session from localStorage.
@@ -15,26 +15,26 @@ const AUTH_STORAGE_KEY = 'green_hospital_auth_session';
  */
 export const getAuthSession = (): AuthSession | null => {
   try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    const raw = sessionStorage.getItem(AUTH_STORAGE_KEY) ?? localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
     const session: AuthSession = JSON.parse(raw);
     if (!session || !session.role || !session.token) {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
+      clearAuthSession();
       return null;
     }
     // Sync with the master role definitions
     const matched = ROLES_DATA.find((r) => r.id === session.role.id);
     if (!matched) {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
+      clearAuthSession();
       return null;
     }
     return {
       ...session,
-      role: matched,
+      role: { ...matched, email: session.email },
     };
   } catch (err) {
     console.error('Error reading auth session:', err);
-    localStorage.removeItem(AUTH_STORAGE_KEY);
+    clearAuthSession();
     return null;
   }
 };
@@ -44,18 +44,18 @@ export const getAuthSession = (): AuthSession | null => {
  */
 export const saveAuthSession = (
   role: RoleCard,
-  email?: string,
-  token?: string
+  email: string,
+  token: string,
+  remember = true
 ): AuthSession => {
   const session: AuthSession = {
     role,
-    email: email || role.email || `${role.id}@hospital.local`,
-    token:
-      token ||
-      `ghb_auth_${role.id}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+    email,
+    token,
     loginAt: Date.now(),
   };
-  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  clearAuthSession();
+  (remember ? localStorage : sessionStorage).setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   return session;
 };
 
@@ -63,6 +63,7 @@ export const saveAuthSession = (
  * Clears the active authentication session from localStorage.
  */
 export const clearAuthSession = (): void => {
+  sessionStorage.removeItem(AUTH_STORAGE_KEY);
   localStorage.removeItem(AUTH_STORAGE_KEY);
 };
 

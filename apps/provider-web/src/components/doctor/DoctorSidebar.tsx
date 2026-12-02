@@ -9,6 +9,7 @@ import { DOCTOR_NAV_SECTIONS, DoctorNavItem } from '../../data/doctorPortalData'
 import { DoctorNavIcon } from './DoctorNavIcon';
 
 interface DoctorSidebarProps {
+  counts: Record<string, number>;
   currentModule: string;
   onSelectModule: (moduleId: string) => void;
   collapsed: boolean;
@@ -26,7 +27,7 @@ interface DoctorSidebarProps {
  * #3a9f00 vivid lime green left indicator, < chevron-left arrows only for submenus, and hidden scrollbar.
  */
 export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({
-  currentModule,
+  counts, currentModule,
   onSelectModule,
   collapsed,
   onExpandDesktop,
@@ -115,6 +116,7 @@ export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({
 
               <div className="space-y-0.5">
                 {section.items.map((item: DoctorNavItem) => {
+                  const badge = counts[item.id] ?? item.badge;
                   const hasSub = Boolean(item.subItems && item.subItems.length > 0);
                   const hasActiveChild = item.subItems?.some((s) => s.id === currentModule) ?? false;
                   const isSelfActive = currentModule === item.id;
@@ -172,13 +174,13 @@ export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({
 
                         {!collapsed && (
                           <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                            {item.badge !== undefined && (
+                            {badge !== undefined && (
                               <span
                                 className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full shrink-0 ${
                                   item.badgeColor || 'bg-[#184570] text-cyan-200'
                                 }`}
                               >
-                                {item.badge}
+                                {badge}
                               </span>
                             )}
                             {hasSub && (

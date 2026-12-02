@@ -1,3 +1,5 @@
+import { SummaryCard } from '../../common/SummaryCard';
+import { Input } from '../../common/Input';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
@@ -46,8 +48,8 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
   const [doctors, setDoctors] = useState<DoctorRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [deptFilter, setDeptFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState(reviewOnly ? 'Pending' : 'All');
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [showAddForm, setShowAddForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toast, setToast] = useState<string | null>(null);
@@ -121,13 +123,13 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
         chamber_room: chamberRoom.trim(),
         branches: ['Dhanmondi Main', 'Uttara Branch'],
         days: ['Saturday', 'Monday', 'Wednesday'],
-        opd_fee: Number(opdFee) || 1200,
-        video_fee: Number(videoFee) || 1000,
+        opd_fee: Number(opdFee || '1200'),
+        video_fee: Number(videoFee || '1000'),
         status: 'Active',
         create_account: true,
       });
       setDoctors((prev) => [created, ...prev]);
-      setShowAddModal(false);
+      setShowAddForm(false);
       setName('');
       setTitle('');
       setEmail('');
@@ -337,7 +339,14 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <SummaryCard title="Total Doctors" icon={Stethoscope} value={loading ? '—' : doctors.length} />
+        <SummaryCard title="Active Doctors" icon={UserCheck} value={loading ? '—' : doctors.filter(d => d.status === 'Active').length} />
+        <SummaryCard title="Pending Verification" icon={Clock} iconColor="text-amber-600" value={loading ? '—' : pendingCount} />
+        <SummaryCard title="Rejected Applications" icon={X} iconColor="text-rose-600" value={loading ? '—' : doctors.filter(d => d.verification_status === 'Rejected').length} />
+      </div>
+
       {toast && (
         <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#edf6f2] border border-[#006a4e]/30 text-[#006a4e] text-xs font-semibold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -363,29 +372,39 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
-        <div>
-          <h3 className="text-sm font-bold text-[#0c2e4b] flex items-center gap-2">
-            <UserCheck className="w-4 h-4 text-[#006a4e]" />
-            {reviewOnly ? 'Doctor applications' : 'Doctor Directory & Portal Login Accounts'}
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Verify a pending application to activate portal access and publish the doctor in the public directory.
-          </p>
-        </div>
-
-        {!reviewOnly && <button
-          type="button"
-          onClick={() => {
-            setErrorMsg('');
-            setShowAddModal(true);
-          }}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Doctor &amp; Account
-        </button>}
-      </div>
+      {showAddForm && !reviewOnly && (
+        <form id="add-doctor-form" onSubmit={handleCreate} className="space-y-3.5 rounded-md border border-slate-200/90 bg-white p-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <span className="grid size-7 place-items-center rounded-[3px] bg-[#edf6f2] text-[#006a4e]"><Stethoscope size={16} /></span>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Register New Doctor</h3>
+                <p className="text-[11px] text-slate-500">Creates an active portal account and adds the doctor to the public directory.</p>
+              </div>
+            </div>
+            <button type="button" disabled={submitting} aria-label="Close doctor form" onClick={() => setShowAddForm(false)} className="p-1.5 text-slate-500"><X size={16} /></button>
+          </div>
+          {errorMsg && <p role="alert" className="text-xs text-rose-700">{errorMsg}</p>}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Input label="Full Name *" required minLength={3} value={name} onChange={e => setName(e.target.value)} />
+            <DropdownSelect native size="md" width="w-full" label="Department *" value={department} onChange={setDepartment} options={DEPARTMENTS} />
+            <DropdownSelect native size="md" width="w-full" label="Designation" value={designation} onChange={setDesignation} options={DESIGNATIONS} />
+            <Input label="Qualification / Title" value={title} onChange={e => setTitle(e.target.value)} />
+            <Input label="Login Email *" type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+            <Input label="Initial Password *" type="password" required minLength={6} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+            <Input label="Phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} />
+            <Input label="Chamber Room" value={chamberRoom} onChange={e => setChamberRoom(e.target.value)} />
+            <Input label="OPD Fee (৳)" type="number" min={0} step="0.01" value={opdFee} onChange={e => setOpdFee(e.target.value)} />
+            <Input label="Video Fee (৳)" type="number" min={0} step="0.01" value={videoFee} onChange={e => setVideoFee(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" disabled={submitting} onClick={() => setShowAddForm(false)} className="h-9 rounded-[3px] border border-slate-200 px-3 text-xs">Cancel</button>
+            <button type="submit" disabled={submitting} className="h-9 rounded-[3px] bg-[#006a4e] px-4 text-xs font-semibold text-white disabled:opacity-60">
+              {submitting ? 'Saving…' : 'Save Doctor Record'}
+            </button>
+          </div>
+        </form>
+      )}
 
       <DataTable
         data={filteredDoctors}
@@ -393,6 +412,13 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
         rowKey={(r) => String(r.id)}
         searchPlaceholder="Search doctor name, ID, email, department..."
         emptyMessage={loading ? 'Loading dynamic doctors...' : 'No doctors found.'}
+        headerActions={!reviewOnly && (
+          <button type="button" aria-controls="add-doctor-form" aria-expanded={showAddForm} disabled={submitting}
+            onClick={() => { setErrorMsg(''); setShowAddForm(open => !open); }}
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[3px] bg-[#006a4e] px-3 text-xs font-semibold text-white hover:bg-[#00553e]">
+            <Plus size={14} /> Add Doctor
+          </button>
+        )}
         toolbarFilters={
           <>
             <DropdownSelect
@@ -420,167 +446,7 @@ export const DoctorAccountsPanel: React.FC<{ reviewOnly?: boolean }> = ({ review
         }
       />
 
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <form
-            onSubmit={handleCreate}
-            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
-          >
-            <div className="bg-[#0c2e4b] text-white px-5 py-3.5 flex items-center justify-between">
-              <h4 className="text-sm font-bold">Create Doctor Profile &amp; Login Account</h4>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="text-white/70 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="p-5 space-y-3.5 text-xs">
-              {errorMsg && (
-                <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
-                  {errorMsg}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Dr. Tasnim Ara"
-                    className="w-full h-9 px-3 rounded border border-slate-200 focus:outline-hidden focus:border-[#006a4e]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Designation</label>
-                  <select
-                    value={designation}
-                    onChange={(e) => setDesignation(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded border border-slate-200 bg-white"
-                  >
-                    {DESIGNATIONS.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Department *</label>
-                  <select
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded border border-slate-200 bg-white"
-                  >
-                    {DEPARTMENTS.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Chamber Room</label>
-                  <input
-                    type="text"
-                    value={chamberRoom}
-                    onChange={(e) => setChamberRoom(e.target.value)}
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Qualification / Title</label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Consultant, Cardiology (MBBS, FCPS)"
-                  className="w-full h-9 px-3 rounded border border-slate-200"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Doctor Login Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="doctor.name@hospital.local"
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Initial Password *</label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={6}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Phone</label>
-                  <input
-                    type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">OPD Fee (৳)</label>
-                  <input
-                    type="number"
-                    value={opdFee}
-                    onChange={(e) => setOpdFee(e.target.value)}
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Video Fee (৳)</label>
-                  <input
-                    type="number"
-                    value={videoFee}
-                    onChange={(e) => setVideoFee(e.target.value)}
-                    className="w-full h-9 px-3 rounded border border-slate-200"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="px-3.5 py-1.5 rounded border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="px-4 py-1.5 rounded bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
-              >
-                {submitting ? 'Creating...' : 'Create Doctor & Account'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

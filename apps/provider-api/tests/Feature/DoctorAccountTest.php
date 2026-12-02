@@ -28,6 +28,7 @@ class DoctorAccountTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+        $this->seed(\Database\Seeders\DoctorSeeder::class);
     }
 
     public function test_public_doctor_list_returns_active_doctors(): void
@@ -105,6 +106,8 @@ class DoctorAccountTest extends TestCase
             'password' => 'PendingPass123',
         ]);
         $blockedLogin->assertStatus(403)
+            ->assertJsonPath('code', 'doctor_verification_required')
+            ->assertJsonMissingPath('token')
             ->assertJsonPath('success', false);
 
         // Does NOT appear in public list while pending
@@ -136,6 +139,17 @@ class DoctorAccountTest extends TestCase
         $publicAfter->assertStatus(200)
             ->assertJsonFragment(['name' => 'Dr. Imran Chowdhury']);
     }
+    public function test_doctor_dashboard_checks_current_verification_even_with_an_existing_token(): void
+    {
+        $user = User::where('email', 'doctor@hospital.local')->firstOrFail();
+        $this->actingAs($user, 'sanctum');
+        $this->getJson('/api/v1/doctor/dashboard')->assertOk();
+        \App\Modules\Staff\Infrastructure\Persistence\DoctorModel::where('user_id', $user->id)
+            ->update(['verification_status' => 'Pending']);
+        $this->getJson('/api/v1/doctor/dashboard')->assertForbidden();
+        $this->getJson('/api/v1/doctor/appointments')->assertForbidden();
+    }
+
     public function test_only_administrators_can_review_and_a_rejection_is_final(): void
     {
         $credentials = ['email' => 'new.doctor@example.test', 'password' => 'DoctorPass123'];

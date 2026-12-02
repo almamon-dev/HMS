@@ -26,23 +26,29 @@ Route::get('/user', function (Request $request) {
 
 Route::prefix('v1')->group(function () {
     // Authentication Endpoints
+    Route::get('/auth/demo-credentials', [IdentityController::class, 'demoCredentials']);
     Route::post('/auth/login', [IdentityController::class, 'login']);
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/auth/logout', [IdentityController::class, 'logout'])->middleware('auth:sanctum');
+    Route::middleware(['auth:sanctum', 'can:active-doctor-profile'])->group(function () {
         Route::get('/auth/me', [IdentityController::class, 'me']);
-        Route::post('/auth/logout', [IdentityController::class, 'logout']);
 
         // Doctor Workstation Endpoints
-        Route::prefix('doctor')->group(function () {
+        Route::prefix('doctor')->middleware('can:doctor-workstation')->group(function () {
             Route::get('/dashboard', [OpdController::class, 'status']);
             Route::get('/appointments', [AppointmentController::class, 'doctorIndex']);
             Route::get('/patients', [PatientController::class, 'status']);
+            Route::post('/queue/call-next', [AppointmentController::class, 'callNext']);
             Route::get('/queue', [OpdController::class, 'status']);
             Route::get('/consultations', [OpdController::class, 'status']);
             Route::get('/prescriptions', [OpdController::class, 'status']);
             Route::post('/prescriptions', [OpdController::class, 'status']);
             Route::get('/lab-investigations', [PathologyController::class, 'status']);
             Route::get('/radiology-results', [RadiologyController::class, 'status']);
+            Route::get('/schedules', [DoctorController::class, 'mySchedules']);
+            Route::post('/schedules', [DoctorController::class, 'storeSchedule']);
+            Route::patch('/schedules/{id}', [DoctorController::class, 'updateSchedule']);
+            Route::delete('/schedules/{id}', [DoctorController::class, 'destroySchedule']);
             Route::get('/schedule', [StaffController::class, 'status']);
             Route::get('/reports', [OpdController::class, 'status']);
         });

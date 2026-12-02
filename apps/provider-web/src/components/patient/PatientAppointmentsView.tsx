@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../hooks/usePublicDoctors';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -72,7 +73,8 @@ export const PatientAppointmentsView: React.FC = () => {
   const [showBookModal, setShowBookModal] = useState(false);
 
   // Booking Form State
-  const [selectedDoctor, setSelectedDoctor] = useState('Prof. Dr. Tanvir Ahmed (Cardiology)');
+  const { doctors } = usePublicDoctors();
+  const [selectedDoctor, setSelectedDoctor] = useState('');
   const [selectedBranch, setSelectedBranch] = useState('Dhanmondi Main Wing');
   const [visitType, setVisitType] = useState<PatientAppointmentItem['type']>('In-Person OPD');
   const [preferredDate, setPreferredDate] = useState('2026-11-28');
@@ -114,8 +116,11 @@ export const PatientAppointmentsView: React.FC = () => {
 
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    const docName = selectedDoctor.split(' (')[0];
-    const dept = selectedDoctor.split(' (')[1]?.replace(')', '') || 'Specialist OPD';
+    const doctor = doctors.find(d => d.staff_id === selectedDoctor);
+    if (!doctor) return;
+    const docName = doctor.name;
+    const dept = doctor.department;
+    const amount = visitType === 'Video Teleconsult' ? doctor.video_fee : doctor.opd_fee;
 
     try {
       const created = await createAuthenticatedAppointment({
@@ -125,10 +130,11 @@ export const PatientAppointmentsView: React.FC = () => {
         branch_name: selectedBranch,
         department: dept,
         doctor_name: docName,
+        doctor_staff_id: doctor.staff_id,
         appointment_date: preferredDate,
         slot_time: preferredTime,
         source: 'Online',
-        fee_amount: 1200,
+        fee_amount: amount,
         payment_status: 'Pending',
         status: 'Approved',
         notes: reason.trim() || null,
@@ -150,7 +156,7 @@ export const PatientAppointmentsView: React.FC = () => {
         date: preferredDate,
         type: visitType,
         status: 'Confirmed',
-        fee: 1200.0,
+        fee: amount,
         feeStatus: 'Unpaid',
         teleconsultLink:
           visitType === 'Video Teleconsult'
@@ -564,13 +570,8 @@ export const PatientAppointmentsView: React.FC = () => {
                 <DropdownSelect
                   value={selectedDoctor}
                   onChange={(val) => setSelectedDoctor(val)}
-                  options={[
-                    'Prof. Dr. Tanvir Ahmed (Cardiology)',
-                    'Dr. Farhana Rahman (Cardiac Surgery)',
-                    'Dr. Mahmudul Hasan (Internal Medicine)',
-                    'Dr. Farhana Yasmin (Endocrinology & Diabetology)',
-                    'Dr. Kamrul Islam (Nephrology)',
-                  ]}
+                  native required
+                  options={doctors.map(d => ({ label: `${d.name} (${d.department})`, value: d.staff_id }))}
                   width="w-full"
                 />
               </div>

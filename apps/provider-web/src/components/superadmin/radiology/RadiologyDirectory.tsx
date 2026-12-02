@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   CheckCircle2,
   ChevronDown,
@@ -25,6 +26,7 @@ import { DataTable, DataTableColumn } from '../../common/DataTable';
 type RadiologyTab = 'bills' | 'tests';
 
 export const RadiologyDirectory: React.FC = () => {
+  const { doctors } = usePublicDoctors();
   const [activeTab, setActiveTab] = useState<RadiologyTab>('bills');
   const [bills, setBills] = useState<RadiologyBillRecord[]>(SMART_RADIOLOGY_BILLS);
   const [tests, setTests] = useState<RadiologyTestCatalog[]>(RADIOLOGY_TEST_CATALOG);
@@ -38,8 +40,8 @@ export const RadiologyDirectory: React.FC = () => {
   // Generate Bill Form State
   const [formPatientName, setFormPatientName] = useState('');
   const [formCaseId, setFormCaseId] = useState('7498');
-  const [formDoctorName, setFormDoctorName] = useState('Dr. Reyan Jain (9011)');
-  const [formRadiologistName, setFormRadiologistName] = useState('Dr. Sabrina Karim (Radiologist)');
+  const [formDoctorName, setFormDoctorName] = useState('');
+  const [formRadiologistName, setFormRadiologistName] = useState('');
   const [selectedTestId, setSelectedTestId] = useState('rad-cat-01');
   const [formDiscount, setFormDiscount] = useState(0);
   const [formPaidAmount, setFormPaidAmount] = useState(47.25);
@@ -760,11 +762,10 @@ export const RadiologyDirectory: React.FC = () => {
                     onChange={(e) => setFormDoctorName(e.target.value)}
                     className="w-full h-7 px-2 border border-slate-300 rounded-[3px] bg-white text-[11px] focus:outline-none"
                   >
-                    <option value="Dr. Reyan Jain (9011)">Dr. Reyan Jain (9011)</option>
-                    <option value="Dr. Kamrul Islam (9014)">Dr. Kamrul Islam (9014)</option>
-                    <option value="Dr. Farhana Yasmin (9013)">Dr. Farhana Yasmin (9013)</option>
-                    <option value="Dr. Tariqul Anwar (9015)">Dr. Tariqul Anwar (9015)</option>
-                    <option value="Prof. Dr. Tanvir Ahmed (9010)">Prof. Dr. Tanvir Ahmed (9010)</option>
+                    <option value="" disabled>Select doctor</option>
+                    {doctors.map(d => (
+                      <option key={d.id} value={d.name}>{d.name} ({d.staff_id})</option>
+                    ))}
                   </select>
                 </div>
 
@@ -777,8 +778,10 @@ export const RadiologyDirectory: React.FC = () => {
                     onChange={(e) => setFormRadiologistName(e.target.value)}
                     className="w-full h-7 px-2 border border-slate-300 rounded-[3px] bg-white text-[11px] focus:outline-none"
                   >
-                    <option value="Dr. Sabrina Karim (Radiologist)">Dr. Sabrina Karim (Radiologist)</option>
-                    <option value="Dr. Mahmudul Hasan (Consultant)">Dr. Mahmudul Hasan (Consultant)</option>
+                    <option value="" disabled>Select doctor</option>
+                    {doctors.filter(d => /radiolog|imaging/i.test(d.department)).map(d => (
+                      <option key={d.id} value={d.name}>{d.name} ({d.staff_id})</option>
+                    ))}
                   </select>
                 </div>
               </div>

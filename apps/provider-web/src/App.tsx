@@ -3,6 +3,7 @@ import { ROLES_DATA, RoleCard } from './data/rolesData';
 import { AppointmentBookingContext } from './data/appointmentData';
 import {
   AuthSession,
+  AUTH_STORAGE_KEY,
   clearAuthSession,
   getAuthSession,
   saveAuthSession,
@@ -110,6 +111,7 @@ const resolveRouteState = (pathname: string): RouteState => {
 export function App() {
   const initialRoute = resolveRouteState(window.location.pathname);
 
+  const [verifiedToken, setVerifiedToken] = useState('');
   const [doctorEmail, setDoctorEmail] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(initialRoute.viewMode);
   const [activeRole, setActiveRole] = useState<RoleCard | null>(
@@ -144,6 +146,7 @@ export function App() {
       setAuthNotice(next.authNotice);
       setTargetRoleId(next.targetRoleId);
       setSubModule(next.subModule);
+      setVerifiedToken('');
       setCurrentSession(getAuthSession());
       if (next.authNotice && window.location.pathname !== '/login') {
         window.history.replaceState(null, '', '/login');
@@ -164,9 +167,14 @@ export function App() {
         setTargetRoleId(undefined);
       }
     };
+    const syncSession = (event: StorageEvent) => {
+      if (!event.key || event.key === AUTH_STORAGE_KEY) handlePopState();
+    };
+    window.addEventListener('storage', syncSession);
     window.addEventListener('popstate', handlePopState);
     window.addEventListener('hashchange', handleHashChange);
     return () => {
+      window.removeEventListener('storage', syncSession);
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('hashchange', handleHashChange);
     };
@@ -180,6 +188,59 @@ export function App() {
       }
     }
   }, [viewMode]);
+
+  const needsSession = viewMode === 'dashboard' || viewMode === 'superadmin' || viewMode === 'login';
+  useEffect(() => {
+    if (!needsSession) {
+      setVerifiedToken('');
+      return;
+    }
+    if (!currentSession) return;
+    const controller = new AbortController();
+    const { token } = currentSession;
+    const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
+    async function verify() {
+      try {
+        const response = await fetch(`${base}/v1/auth/me`, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        const { user } = await response.json();
+        const role = ROLES_DATA.find(r => r.id === user?.role);
+        if (!role || user.status !== 'active' || !user.email) throw new Error();
+        if (controller.signal.aborted) return;
+        const identity = { ...role, email: user.email };
+        if (currentSession?.role.id !== role.id || currentSession.email !== user.email) {
+          const corrected = saveAuthSession(identity, user.email, token, !sessionStorage.getItem(AUTH_STORAGE_KEY));
+          setCurrentSession(corrected);
+        }
+        const requested = resolveRouteState(window.location.pathname);
+        const requestedRole = requested.activeRole;
+        if (requestedRole && (requestedRole.id === role.id || role.id === 'superadmin') &&
+            (window.location.pathname === '/superadmin' || window.location.pathname.split('/')[2] === requestedRole.id)) {
+          setActiveRole(requestedRole.id === role.id ? identity : requestedRole);
+        } else {
+          setActiveRole(identity);
+          setSubModule(undefined);
+          setViewMode(role.id === 'superadmin' ? 'superadmin' : 'dashboard');
+          window.history.replaceState(null, '', `/dashboard/${role.id}`);
+        }
+        setVerifiedToken(token);
+      } catch {
+        if (controller.signal.aborted) return;
+        clearAuthSession();
+        setCurrentSession(null);
+        setVerifiedToken('');
+        setActiveRole(null);
+        setAuthNotice('Please sign in to verify your session.');
+        setViewMode('login');
+        window.history.replaceState(null, '', '/login');
+      }
+    }
+    void verify();
+    return () => controller.abort();
+  }, [needsSession, currentSession, viewMode]);
 
   const navigatePath = (path: string) => {
     if (window.location.pathname !== path) {
@@ -202,8 +263,9 @@ export function App() {
     navigatePath('/login');
   };
 
-  const handleLoginSuccess = (card: RoleCard, token?: string) => {
-    const session = saveAuthSession(card, card.email, token);
+  const handleLoginSuccess = (card: RoleCard, token: string, remember: boolean) => {
+    const session = saveAuthSession(card, card.email, token, remember);
+    setVerifiedToken(token);
     setCurrentSession(session);
     setActiveRole(card);
     setAuthNotice(undefined);
@@ -219,7 +281,7 @@ export function App() {
 
   const handleLogout = () => {
     const token = getAuthSession()?.token;
-    if (token && !token.startsWith('ghb_auth_')) {
+    if (token) {
       const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
       void fetch(`${apiBase}/v1/auth/logout`, {
         method: 'POST',
@@ -284,6 +346,10 @@ export function App() {
     setTargetRoleId(undefined);
     navigatePath('/');
   };
+
+  if (needsSession && currentSession && (verifiedToken !== currentSession.token || viewMode === 'login')) {
+    return <main role="status" className="p-8 text-sm text-slate-600">Checking your session…</main>;
+  }
 
   if (viewMode === 'doctor-registration') {
     return (

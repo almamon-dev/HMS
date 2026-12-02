@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   Activity,
   AlertTriangle,
@@ -51,8 +52,7 @@ interface RosterRecord {
   specialty: string;
   chamber: string;
   shift: string;
-  queued: number;
-  status: 'In Chamber' | 'In Surgery' | 'On Break';
+  status: string;
 }
 
 const INITIAL_QUEUE: TokenRecord[] = [
@@ -171,15 +171,6 @@ const WARD_MATRIX: WardRecord[] = [
   { ward: 'VIP Executive Cabins', building: 'Bldg C, 5th Fl', total: 10, occupied: 4, vacant: 6, rate: 40, status: 'Available' },
 ];
 
-const DOCTOR_ROSTER: RosterRecord[] = [
-  { doctor: 'Dr. Reyan Jain (9011)', specialty: 'Cardiology', chamber: 'Ch-101', shift: '08:00 - 14:00', queued: 18, status: 'In Chamber' },
-  { doctor: 'Dr. Farhana Yasmin (9013)', specialty: 'Gynecology & Obs', chamber: 'Ch-104', shift: '09:00 - 15:00', queued: 14, status: 'In Chamber' },
-  { doctor: 'Dr. Kamrul Islam (9014)', specialty: 'Orthopedic Surgery', chamber: 'Ch-202', shift: '08:00 - 14:00', queued: 12, status: 'In Surgery' },
-  { doctor: 'Dr. Tariqul Anwar (9015)', specialty: 'Neuromedicine', chamber: 'Ch-301', shift: '10:00 - 16:00', queued: 8, status: 'In Chamber' },
-  { doctor: 'Dr. Nafisa Chowdhury (9016)', specialty: 'Pediatrics', chamber: 'Ch-205', shift: '08:00 - 14:00', queued: 15, status: 'On Break' },
-  { doctor: 'Prof. Dr. Tanvir Ahmed (9010)', specialty: 'Cardiothoracic', chamber: 'Ch-102', shift: '08:00 - 14:00', queued: 20, status: 'In Chamber' },
-];
-
 /**
  * Superadmin Overview matching DoctorDashboardHome (/dashboard/doctor) architecture:
  * - 4 SummaryCard KPIs
@@ -190,6 +181,11 @@ const DOCTOR_ROSTER: RosterRecord[] = [
 export const SuperadminOverview: React.FC<SuperadminOverviewProps> = ({
   onSelectModule,
 }) => {
+  const { doctors } = usePublicDoctors();
+  const doctorRoster = doctors.map(d => ({
+    doctor: `${d.name} (${d.staff_id})`, specialty: d.department, chamber: d.chamber_room,
+    shift: (d.days ?? []).join(', '), status: d.status,
+  }));
   const [queue, setQueue] = useState<TokenRecord[]>(INITIAL_QUEUE);
   const [activeRegister, setActiveRegister] = useState<'queue' | 'roster' | 'wards'>('queue');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('All');
@@ -375,7 +371,7 @@ export const SuperadminOverview: React.FC<SuperadminOverviewProps> = ({
     },
     {
       key: 'chamber',
-      header: 'Chamber & Shift',
+      header: 'Chamber & Days',
       render: (r) => (
         <div className="text-xs">
           <span className="font-semibold text-slate-800">{r.chamber}</span>
@@ -385,16 +381,8 @@ export const SuperadminOverview: React.FC<SuperadminOverviewProps> = ({
       ),
     },
     {
-      key: 'queued',
-      header: 'Patients Queued',
-      align: 'center',
-      sortable: true,
-      sortValue: (r) => r.queued,
-      render: (r) => <span className="font-mono font-bold text-slate-900 text-xs">{r.queued}</span>,
-    },
-    {
       key: 'status',
-      header: 'Duty Status',
+      header: 'Profile Status',
       align: 'center',
       render: (r) => (
         <span
@@ -685,7 +673,7 @@ export const SuperadminOverview: React.FC<SuperadminOverviewProps> = ({
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>Doctor On-Duty Roster ({DOCTOR_ROSTER.length})</span>
+              <span>Doctor Directory ({doctorRoster.length})</span>
             </button>
             <button
               type="button"
@@ -751,7 +739,7 @@ export const SuperadminOverview: React.FC<SuperadminOverviewProps> = ({
 
         {activeRegister === 'roster' && (
           <DataTable<RosterRecord>
-            data={DOCTOR_ROSTER}
+            data={doctorRoster}
             columns={rosterColumns}
             keyExtractor={(item) => item.doctor}
             showSerial={true}

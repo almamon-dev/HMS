@@ -30,9 +30,8 @@ import {
 } from '../../../data/pharmacyRbacData';
 import { DataTable, DataTableColumn } from '../../common/DataTable';
 import { DropdownSelect } from '../../common/DropdownSelect';
-import { DoctorAccountsPanel } from './DoctorAccountsPanel';
 
-export type HRTab = 'staff-directory' | 'doctor-accounts' | 'role-matrix' | 'branch-allocations' | 'audit-logs';
+export type HRTab = 'staff-directory' | 'role-matrix' | 'branch-allocations' | 'audit-logs';
 
 export interface HumanResourceDirectoryProps {
   initialTab?: HRTab;
@@ -618,7 +617,6 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
         {(
           [
             { id: 'staff-directory', label: 'Staff Directory' },
-            { id: 'doctor-accounts', label: 'Doctor List & Approvals' },
             { id: 'role-matrix', label: 'Role Matrix' },
             { id: 'branch-allocations', label: 'Branch Allocations' },
             { id: 'audit-logs', label: 'Audit Logs' },
@@ -639,7 +637,6 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
         ))}
       </div>
 
-      {activeTab === 'doctor-accounts' && <DoctorAccountsPanel />}
 
       {/* ========================================================================= */}
       {/* TAB 1: STAFF DIRECTORY                                                    */}

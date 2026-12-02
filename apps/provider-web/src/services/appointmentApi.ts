@@ -73,6 +73,8 @@ export interface BookAppointmentPayload {
 }
 
 export interface BookedSlotsResponse {
+  available_slots?: string[];
+  day_of_week?: string | null;
   booked_slots: string[];
   next_token_serial: string;
   total_booked: number;
@@ -166,10 +168,22 @@ export async function fetchAppointments(filters?: {
   return parseJson<{ appointments: AppointmentRecord[]; summary: AppointmentSummary }>(res);
 }
 
+export interface AppointmentDoctor {
+  staff_id: string;
+  name: string;
+  department: string;
+  designation: string;
+  chamber_room: string;
+  bmdc_number: string | null;
+  opd_fee: number;
+  video_fee: number;
+  branches: string[] | null;
+}
+
 export async function fetchDoctorAppointments(filters?: {
   doctor_name?: string;
   date?: string;
-}): Promise<{ appointments: AppointmentRecord[]; summary: AppointmentSummary }> {
+}): Promise<{ doctor: AppointmentDoctor | null; appointments: AppointmentRecord[]; summary: AppointmentSummary }> {
   const params = new URLSearchParams();
   if (filters?.doctor_name) params.set('doctor_name', filters.doctor_name);
   if (filters?.date) params.set('date', filters.date);
@@ -178,7 +192,12 @@ export async function fetchDoctorAppointments(filters?: {
     `${API_BASE_URL}/v1/doctor/appointments${qs ? `?${qs}` : ''}`,
     { headers: authHeaders() },
   );
-  return parseJson<{ appointments: AppointmentRecord[]; summary: AppointmentSummary }>(res);
+  return parseJson<{ doctor: AppointmentDoctor | null; appointments: AppointmentRecord[]; summary: AppointmentSummary }>(res);
+}
+
+export async function callNextDoctorPatient(nextId: number): Promise<AppointmentRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/queue/call-next`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ next_id: nextId }) });
+  return (await parseJson<{ appointments: AppointmentRecord[] }>(res)).appointments;
 }
 
 export async function fetchPatientAppointments(): Promise<{

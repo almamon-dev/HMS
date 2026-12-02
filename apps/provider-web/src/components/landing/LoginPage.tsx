@@ -4,7 +4,7 @@ import {
   Lock,
   Stethoscope,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PortalFormLayout } from './PortalFormLayout';
 import { ROLES_DATA, RoleCard } from '../../data/rolesData';
 
@@ -13,16 +13,23 @@ interface LoginPageProps {
   initialRoleId?: string;
   authNotice?: string;
   onBack: () => void;
-  onLoginSuccess: (card: RoleCard, token?: string) => void;
+  onLoginSuccess: (card: RoleCard, token: string, remember: boolean) => void;
 }
 
-interface QuickDemoRoleButton {
+interface PortalRoleButton {
   roleId: string;
   label: string;
   bgClass: string;
 }
 
-const QUICK_DEMO_BUTTONS: QuickDemoRoleButton[] = [
+interface DemoCredential {
+  role: string;
+  label: string;
+  email: string;
+  password: string;
+}
+
+const PORTAL_ROLE_BUTTONS: PortalRoleButton[] = [
   {
     roleId: 'superadmin',
     label: 'Super Admin',
@@ -86,15 +93,43 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [password, setPassword] = useState<string>('');
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [showResetHelp, setShowResetHelp] = useState<boolean>(false);
-  const [selectedDemoRoleId, setSelectedDemoRoleId] = useState<string>(initialRoleId);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(initialRoleId);
+  const [demoCredentials, setDemoCredentials] = useState<Record<string, DemoCredential>>({});
+  const verificationDialog = React.useRef<HTMLDialogElement>(null);
   const [formError, setFormError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  React.useEffect(() => {
-    if (initialRoleId && !initialEmail) {
-      handlePrefillDemoRole(initialRoleId);
-    }
-  }, [initialRoleId, initialEmail]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const apiBase =
+      import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
+
+    fetch(`${apiBase}/v1/auth/demo-credentials`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !Array.isArray(data.credentials)) {
+          return;
+        }
+        const map: Record<string, DemoCredential> = {};
+        for (const item of data.credentials as DemoCredential[]) {
+          if (item?.role && item?.email) {
+            map[item.role] = item;
+          }
+        }
+        setDemoCredentials(map);
+        if (initialRoleId && !initialEmail && map[initialRoleId]) {
+          setEmail(map[initialRoleId].email);
+          setPassword(map[initialRoleId].password);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialEmail, initialRoleId]);
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedEmail = email.trim().toLowerCase();
@@ -108,14 +143,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    const matchedRole = ROLES_DATA.find(
-      (role) => role.email && role.email.toLowerCase() === normalizedEmail
-    );
-
     setIsSubmitting(true);
     setFormError('');
 
-    // 1. Try real Laravel backend API
     try {
       const apiBase =
         import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
@@ -131,68 +161,50 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         }),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.user) {
-          const roleFromApi = ROLES_DATA.find((r) => r.id === data.user.role) || matchedRole;
-          if (roleFromApi) {
-            setIsSubmitting(false);
-            onLoginSuccess({ ...roleFromApi, email: data.user.email }, data.token);
-            return;
-          }
-        }
-      } else {
-        const errJson = await response.json().catch(() => null);
-        // Only abort for explicit Hospital API auth rejection (which always sets `success: false`).
-        // If another service occupies the port or returns 404/non-Hospital errors, fall through to demo accounts.
-        if (
-          errJson &&
-          typeof errJson.success === 'boolean' &&
-          errJson.success === false &&
-          errJson.message
-        ) {
-          setFormError(errJson.message);
-          setIsSubmitting(false);
-          return;
-        }
+      const data = await response.json();
+      if (!response.ok) {
+        if (data.code === 'doctor_verification_required') verificationDialog.current?.showModal();
+        else setFormError(data.message || 'Sign-in failed.');
+        return;
       }
+      const role = ROLES_DATA.find(r => r.id === data.user?.role);
+      if (!data.success || !role || !data.user.email || typeof data.token !== 'string' || !data.token) {
+        setFormError('Unable to verify this portal account.');
+        return;
+      }
+      onLoginSuccess({ ...role, email: data.user.email }, data.token, rememberMe);
     } catch {
-      // Backend not running / offline - fall back to demo accounts
+      setFormError('Could not reach the sign-in service. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
-
-    // 2. Demo fallback
-    if (!matchedRole) {
-      setFormError(
-        'Unrecognized email. Use a portal email (e.g. superadmin@hospital.local) or click a Quick Demo Login button below.'
-      );
-      return;
-    }
-
-    setFormError('');
-    onLoginSuccess(matchedRole);
   };
 
-  const handlePrefillDemoRole = (roleId: string) => {
-    const matched = ROLES_DATA.find((role) => role.id === roleId);
-    if (!matched) return;
-    setEmail(matched.email || `${matched.id}@hospital.local`);
-    setPassword('password123');
-    setSelectedDemoRoleId(matched.id);
+  const selectRole = (roleId: string) => {
+    setSelectedRoleId(roleId);
     setFormError('');
+    const cred = demoCredentials[roleId];
+    if (cred) {
+      setEmail(cred.email);
+      setPassword(cred.password);
+    }
   };
 
   return (
     <PortalFormLayout onBack={onBack}>
+      <dialog ref={verificationDialog} aria-labelledby="doctor-verification-title"
+        className="fixed inset-0 m-auto w-[min(90vw,24rem)] rounded-lg bg-white p-6 shadow-xl backdrop:bg-slate-900/50">
+        <h2 id="doctor-verification-title" className="font-bold text-slate-900">Doctor verification required</h2>
+        <p className="my-3 text-sm text-slate-600">A hospital administrator must verify your account before you can access the doctor dashboard.</p>
+        <form method="dialog"><button className="rounded bg-[#006a4e] px-4 py-2 text-sm text-white">OK</button></form>
+      </dialog>
       {/* Login Heading */}
       <div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
           Portal Sign In
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          Sign in with your institutional account or choose a demo role
-          below.
+          Sign in using your hospital account.
         </p>
       </div>
 
@@ -210,13 +222,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       {/* Standard Sign-In Form */}
       <form onSubmit={handleFormSubmit} className="space-y-4">
         <Input id="login-email" label="Email Address *" type="email" required
-          placeholder="superadmin@hospital.local" value={email} onChange={(e) => {
+          autoComplete="username" placeholder="Enter your email" value={email} onChange={(e) => {
             setEmail(e.target.value);
-            setSelectedDemoRoleId('');
             setFormError('');
           }} />
         <Input id="login-password" label="Password *" type="password" required
-          placeholder="Enter password" value={password} onChange={(e) => {
+          autoComplete="current-password" placeholder="Enter password" value={password} onChange={(e) => {
             setPassword(e.target.value);
             setFormError('');
           }} />
@@ -243,8 +254,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {showResetHelp && (
           <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2">
-            Contact the Superadmin IT Desk (Ext. 101) for password reset, or
-            click any role under Quick Demo Login.
+            Contact the Superadmin IT Desk (Ext. 101) to reset your password.
           </p>
         )}
 
@@ -263,7 +273,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <ArrowRight className="w-4 h-4" />
         </button>
 
-        {selectedDemoRoleId === 'doctor' && (
+        {selectedRoleId === 'doctor' && (
           <div className="pt-1 text-center">
             <a
               href="/doctors/register"
@@ -280,24 +290,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       <div className="pt-5 border-t border-slate-200 space-y-3.5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-slate-600">
-            Quick Demo Login
+            Portal roles
           </span>
           <span className="text-xs font-medium text-[#006a4e]">
-            {selectedDemoRoleId
-              ? `Filled: ${ROLES_DATA.find((r) => r.id === selectedDemoRoleId)?.title
+            {selectedRoleId
+              ? `Selected: ${ROLES_DATA.find((r) => r.id === selectedRoleId)?.title
               }`
-              : 'Click a role to auto-fill'}
+              : 'Select a portal'}
           </span>
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
-          {QUICK_DEMO_BUTTONS.map((btn) => {
-            const isSelected = selectedDemoRoleId === btn.roleId;
+          {PORTAL_ROLE_BUTTONS.map((btn) => {
+            const isSelected = selectedRoleId === btn.roleId;
             return (
               <button
                 key={btn.roleId}
                 type="button"
-                onClick={() => handlePrefillDemoRole(btn.roleId)}
+                onClick={() => selectRole(btn.roleId)}
                 className={`h-10 px-2.5 rounded-[3px] text-white text-xs sm:text-[13px] font-bold transition-all flex items-center justify-center truncate cursor-pointer ${btn.bgClass} ${isSelected ? 'ring-2 ring-offset-1 ring-slate-900/40' : ''
                   }`}
               >
@@ -310,13 +320,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
           <button
             type="button"
-            onClick={() => handlePrefillDemoRole('patient')}
-            className={`font-semibold hover:underline cursor-pointer ${selectedDemoRoleId === 'patient'
+            onClick={() => selectRole('patient')}
+            className={`font-semibold hover:underline cursor-pointer ${selectedRoleId === 'patient'
               ? 'text-[#0094b6] underline'
               : 'text-[#006a4e]'
               }`}
           >
-            Fill Patient Portal Credentials
+            Patient Portal
           </button>
           <button
             type="button"
