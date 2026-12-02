@@ -19,7 +19,7 @@ export interface DropdownSelectProps {
   placeholder?: string;
   className?: string;
   width?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'responsive';
   disabled?: boolean;
   variant?: 'custom' | 'native';
   native?: boolean;
@@ -69,9 +69,21 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
     return () => window.removeEventListener('click', handleOutside);
   }, [isOpen]);
 
-  const heightClass = size === 'sm' ? 'h-8' : size === 'lg' ? 'h-11' : 'h-9';
+  const heightClass =
+    size === 'sm'
+      ? 'h-8'
+      : size === 'responsive'
+        ? 'h-8 xl:h-9'
+        : size === 'lg'
+          ? 'h-11'
+          : 'h-9';
   const textClass = size === 'lg' ? 'text-sm' : 'text-xs';
-  const labelClass = size === 'lg' ? 'block text-xs font-semibold text-slate-700 mb-1.5' : 'block text-[11px] font-semibold text-slate-700 mb-1';
+  const labelClass =
+    size === 'responsive'
+      ? 'block text-[11px] font-semibold text-slate-700 mb-0.5'
+      : size === 'lg'
+        ? 'block text-xs font-semibold text-slate-700 mb-1'
+        : 'block text-[11px] font-semibold text-slate-700 mb-1';
   const isFullWidth = width.includes('w-full') || className.includes('w-full');
 
   // NATIVE SUPERADMIN SELECT MODE (Identical to PatientDirectory / Superadmin modals)

@@ -11,4 +11,13 @@ final class OpdModel extends Model
     protected $table = 'opd_consultations';
 
     protected $guarded = [];
+
+    protected $casts = [
+        'doctor_id' => 'integer',
+        'appointment_id' => 'integer',
+        'age' => 'integer',
+        'consulted_at' => 'datetime',
+        'vitals' => 'array',
+        'investigations_ordered' => 'array',
+    ];
 }

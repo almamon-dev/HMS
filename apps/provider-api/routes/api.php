@@ -40,9 +40,12 @@ Route::prefix('v1')->group(function () {
             Route::get('/patients', [PatientController::class, 'status']);
             Route::post('/queue/call-next', [AppointmentController::class, 'callNext']);
             Route::get('/queue', [OpdController::class, 'status']);
-            Route::get('/consultations', [OpdController::class, 'status']);
-            Route::get('/prescriptions', [OpdController::class, 'status']);
-            Route::post('/prescriptions', [OpdController::class, 'status']);
+            Route::get('/consultations', [OpdController::class, 'doctorIndex']);
+            Route::post('/consultations', [OpdController::class, 'doctorStore']);
+            Route::delete('/consultations/{id}', [OpdController::class, 'doctorDestroy']);
+            Route::get('/prescriptions', [OpdController::class, 'doctorPrescriptionsIndex']);
+            Route::post('/prescriptions', [OpdController::class, 'doctorPrescriptionsStore']);
+            Route::delete('/prescriptions/{id}', [OpdController::class, 'doctorPrescriptionsDestroy']);
             Route::get('/lab-investigations', [PathologyController::class, 'status']);
             Route::get('/radiology-results', [RadiologyController::class, 'status']);
             Route::get('/schedules', [DoctorController::class, 'mySchedules']);
@@ -61,6 +64,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [AppointmentController::class, 'index']);
             Route::post('/', [AppointmentController::class, 'store']);
             Route::patch('/{id}/status', [AppointmentController::class, 'updateStatus']);
+            Route::patch('/{id}/precheck', [AppointmentController::class, 'updateStatus']);
             Route::delete('/{id}', [AppointmentController::class, 'destroy']);
         });
 

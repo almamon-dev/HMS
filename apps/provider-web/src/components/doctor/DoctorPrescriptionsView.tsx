@@ -3,7 +3,6 @@ import {
   Bold,
   Calendar,
   CheckCircle2,
-  ChevronLeft,
   ClipboardList,
   Clock,
   Eye,
@@ -30,12 +29,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CURRENT_DOCTOR,
   DOCTOR_PATIENTS,
-  DOCTOR_PRESCRIPTIONS,
   EPrescription,
   HOSPITAL_LAB_TEST_CATALOG,
   PrescribedTest,
   PrescriptionMedicine
 } from '../../data/doctorPortalData';
+import {
+  createDoctorPrescription,
+  deleteDoctorPrescription,
+  fetchDoctorPrescriptions,
+} from '../../services/doctorApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
@@ -50,9 +53,17 @@ type ViewMode = 'list' | 'create' | 'print-slip';
 export const DoctorPrescriptionsView: React.FC<DoctorPrescriptionsViewProps> = ({
   initialPatient,
 }) => {
-  const [prescriptions, setPrescriptions] = useState<EPrescription[]>(DOCTOR_PRESCRIPTIONS);
+  const [prescriptions, setPrescriptions] = useState<EPrescription[]>([]);
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedRx, setSelectedRx] = useState<EPrescription | null>(null);
+
+  useEffect(() => {
+    fetchDoctorPrescriptions()
+      .then((rows) => {
+        setPrescriptions(rows);
+      })
+      .catch(() => {});
+  }, []);
 
   // Full page viewMode: 'list' (all records), 'create' (full page write form), 'print-slip' (full page print sheet)
   const [viewMode, setViewMode] = useState<ViewMode>(initialPatient ? 'create' : 'list');
@@ -365,46 +376,47 @@ export const DoctorPrescriptionsView: React.FC<DoctorPrescriptionsViewProps> = (
     );
   };
 
-  const handleCreatePrescription = (e: React.FormEvent, shouldPrint = false) => {
+  const handleCreatePrescription = async (e: React.FormEvent, shouldPrint = false) => {
     e.preventDefault();
     if (!rxPatientName.trim()) return;
 
-    const newRx: EPrescription = {
-      id: `rx-${Date.now()}`,
-      rxNumber: `RX-2026-${Math.floor(100000 + Math.random() * 900000)}`,
-      uhid: rxUhid || `UHID-2024-${Math.floor(1000 + Math.random() * 9000)}`,
-      patientName: rxPatientName.trim(),
-      age: Number(rxAge) || 54,
-      gender: rxGender,
-      date: '20 Nov 2026',
-      diagnosis: rxDiagnosis || 'Unstable Angina, Essential HTN',
-      medicines: medicines.filter((m) => m.medicineName.trim().length > 0),
-      advice: adviceText.split('\n').filter((a) => a.trim().length > 0),
-      testsAdvised: prescribedTests,
-      followUp: followUp || '7 Days later with report',
-      followUpInstructions: followUpInstructions,
-      status: 'Active E-Rx',
-      vitals: {
-        bp: rxBp,
-        pulse: rxPulse,
-        weight: rxWeight,
-        temp: rxTemp,
-        spo2: rxSpo2,
-      },
-      caseStudy: {
-        chiefComplaints: rxChiefComplaints,
-      },
-    };
+    try {
+      const created = await createDoctorPrescription({
+        uhid: rxUhid || '',
+        patientName: rxPatientName.trim(),
+        age: Number(rxAge) || 54,
+        gender: rxGender,
+        diagnosis: rxDiagnosis || 'Unstable Angina, Essential HTN',
+        medicines: medicines.filter((m) => m.medicineName.trim().length > 0),
+        advice: adviceText.split('\n').filter((a) => a.trim().length > 0),
+        testsAdvised: prescribedTests,
+        followUp: followUp || '7 Days later with report',
+        followUpInstructions: followUpInstructions,
+        status: 'Active E-Rx',
+        vitals: {
+          bp: rxBp,
+          pulse: rxPulse,
+          weight: rxWeight,
+          temp: rxTemp,
+          spo2: rxSpo2,
+        },
+        caseStudy: {
+          chiefComplaints: rxChiefComplaints,
+        },
+      });
 
-    setPrescriptions([newRx, ...prescriptions]);
-    setSelectedRx(newRx);
+      setPrescriptions((prev) => [created, ...prev]);
+      setSelectedRx(created);
 
-    if (shouldPrint) {
-      setTimeout(() => {
-        window.print();
-      }, 350);
-    } else {
-      setViewMode('list');
+      if (shouldPrint) {
+        setTimeout(() => {
+          window.print();
+        }, 350);
+      } else {
+        setViewMode('list');
+      }
+    } catch {
+      // Keep form open if save fails
     }
   };
 
@@ -537,7 +549,11 @@ export const DoctorPrescriptionsView: React.FC<DoctorPrescriptionsViewProps> = (
               setViewMode('create');
             }}
             onDelete={() => {
-              setPrescriptions(prescriptions.filter((p) => p.id !== r.id));
+              deleteDoctorPrescription(r.id)
+                .then(() => {
+                  setPrescriptions((prev) => prev.filter((p) => p.id !== r.id));
+                })
+                .catch(() => {});
             }}
             viewTitle="View prescription slip"
             editTitle="Edit prescription in workstation"
@@ -616,10 +632,10 @@ export const DoctorPrescriptionsView: React.FC<DoctorPrescriptionsViewProps> = (
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className="w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200/90 flex items-center justify-center text-slate-700 transition-colors cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-[3px] bg-slate-100/90 hover:bg-slate-200/90 flex items-center justify-center text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
               title="Back to Prescriptions"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <span>Back</span>
             </button>
             <div className="h-5 w-px bg-slate-200 shrink-0" />
             <div className="flex flex-wrap items-center gap-2 text-xs truncate">
@@ -933,10 +949,10 @@ export const DoctorPrescriptionsView: React.FC<DoctorPrescriptionsViewProps> = (
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className="w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200/90 flex items-center justify-center text-slate-700 transition-colors cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-[3px] bg-slate-100/90 hover:bg-slate-200/90 flex items-center justify-center text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
               title="Back to Prescriptions"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <span>Back</span>
             </button>
             <div className="h-5 w-px bg-slate-200 shrink-0" />
             <div>

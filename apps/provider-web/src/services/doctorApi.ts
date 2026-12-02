@@ -1,5 +1,6 @@
 import { getAuthSession } from '../utils/auth';
 import type { DoctorOption } from '../data/appointmentData';
+import type { ConsultationNote, EPrescription } from '../data/doctorPortalData';
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
@@ -304,6 +305,81 @@ export async function updateDoctorSchedule(
 
 export async function deleteDoctorSchedule(id: number): Promise<void> {
   const res = await fetch(`${API_BASE_URL}/v1/doctor/schedules/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  await parseJson<{ message: string }>(res);
+}
+
+export async function fetchDoctorConsultations(): Promise<ConsultationNote[]> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/consultations`, {
+    headers: authHeaders(),
+  });
+  const data = await parseJson<{ consultations: ConsultationNote[] }>(res);
+  return data.consultations ?? [];
+}
+
+export async function createDoctorConsultation(payload: {
+  appointment_id?: number | null;
+  patient_uhid?: string;
+  patient_name: string;
+  age?: number | null;
+  gender?: string;
+  chief_complaints?: string;
+  history_of_present_illness?: string;
+  vitals?: {
+    bp: string;
+    pulse: string;
+    temperature: string;
+    spo2: string;
+    weight: string;
+    bmi: string;
+  };
+  clinical_findings?: string;
+  diagnosis?: string;
+  investigations_ordered?: string[];
+  treatment_plan?: string;
+  follow_up_days?: string;
+}): Promise<ConsultationNote> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/consultations`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJson<{ consultation: ConsultationNote }>(res);
+  return data.consultation;
+}
+
+export async function deleteDoctorConsultation(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/consultations/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  await parseJson<{ message: string }>(res);
+}
+
+export async function fetchDoctorPrescriptions(): Promise<EPrescription[]> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/prescriptions`, {
+    headers: authHeaders(),
+  });
+  const data = await parseJson<{ prescriptions: EPrescription[] }>(res);
+  return data.prescriptions ?? [];
+}
+
+export async function createDoctorPrescription(
+  payload: Omit<EPrescription, 'id' | 'rxNumber' | 'date'>,
+): Promise<EPrescription> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/prescriptions`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJson<{ prescription: EPrescription }>(res);
+  return data.prescription;
+}
+
+export async function deleteDoctorPrescription(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/v1/doctor/prescriptions/${id}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });

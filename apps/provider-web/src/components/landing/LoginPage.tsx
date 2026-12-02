@@ -1,6 +1,5 @@
 import { Input } from '../common/Input';
 import {
-  ArrowRight,
   Lock,
   Stethoscope,
 } from 'lucide-react';
@@ -270,7 +269,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           className="w-full h-11 px-5 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-70 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
         >
           <span>{isSubmitting ? 'Signing in...' : 'Sign In'}</span>
-          <ArrowRight className="w-4 h-4" />
         </button>
 
         {selectedRoleId === 'doctor' && (

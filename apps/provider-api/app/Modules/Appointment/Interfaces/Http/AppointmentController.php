@@ -347,16 +347,49 @@ final class AppointmentController extends Controller
 
         $validated = $request->validate([
             'status' => ['sometimes', 'string', 'in:Pending,Approved,Waiting,Calling,In Chamber,In Consultation,In Diagnostics,Hold,Checked In,Completed,Cancelled,Cancel'],
+            'is_present' => ['sometimes', 'boolean'],
             'priority' => ['sometimes', 'string', 'in:Normal,Urgent,Very Urgent,Emergency,Low'],
-            'payment_status' => ['sometimes', 'string', 'in:Paid,Pending,Free'],
+            'token_serial' => ['sometimes', 'string', 'max:20'],
+            'fee_amount' => ['sometimes', 'numeric', 'min:0'],
+            'paid_amount' => ['sometimes', 'numeric', 'min:0'],
+            'payment_status' => ['sometimes', 'string', 'in:Paid,Pending,Partial,Free'],
+            'payment_method' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'payment_reference' => ['sometimes', 'nullable', 'string', 'max:80'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'bp' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'weight' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'pulse' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'temperature' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'spo2' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'initial_complaints' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         if (isset($validated['status']) && $validated['status'] === 'Cancel') {
             $validated['status'] = 'Cancelled';
         }
+        if (isset($validated['status']) && in_array($validated['status'], ['Checked In', 'Waiting', 'In Chamber', 'In Consultation'], true) && ! array_key_exists('is_present', $validated)) {
+            $validated['is_present'] = true;
+        }
 
         $appointment->fill($validated);
+
+        if (isset($validated['payment_status'])) {
+            if ($validated['payment_status'] === 'Paid') {
+                if (! array_key_exists('paid_amount', $validated)) {
+                    $appointment->paid_amount = $appointment->fee_amount;
+                }
+                $appointment->collected_at = $appointment->collected_at ?? now();
+            } elseif ($validated['payment_status'] === 'Partial') {
+                $appointment->collected_at = $appointment->collected_at ?? now();
+            } else {
+                if (! array_key_exists('paid_amount', $validated)) {
+                    $appointment->paid_amount = 0;
+                }
+                $appointment->collected_at = null;
+                $appointment->payment_reference = null;
+            }
+        }
+
         $appointment->save();
 
         return response()->json([

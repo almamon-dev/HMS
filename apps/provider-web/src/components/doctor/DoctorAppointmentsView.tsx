@@ -1,17 +1,22 @@
 import { mapApiToDoctorAppointment } from './doctorWorkspaceData';
 import {
+  Banknote,
   CalendarCheck,
   CheckCircle2,
   Clock,
+  Eye,
   FileText,
+  MoreVertical,
   Phone,
   Pill,
   Plus,
   Stethoscope,
+  Trash2,
+  UserCheck,
   Video,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
 
   DoctorAppointment,
@@ -25,7 +30,6 @@ import {
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
-import { TableActionButtons } from '../common/TableActionButtons';
 
 interface DoctorAppointmentsViewProps {
   records: AppointmentRecord[];
@@ -45,7 +49,19 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedAppointment, setSelectedAppointment] = useState<DoctorAppointment | null>(null);
+  const [openMenu, setOpenMenu] = useState<{ id: string; top: number; right: number; openUp: boolean } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = () => setOpenMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [openMenu]);
 
   // New slot form state
   const [newPatientName, setNewPatientName] = useState('');
@@ -63,16 +79,83 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
     const inChamber = appointments.filter((a) => a.status === 'In Chamber').length;
     const waiting = appointments.filter((a) => a.status === 'Waiting').length;
     const completed = appointments.filter((a) => a.status === 'Completed').length;
-    return { total, inChamber, waiting, completed };
-  }, [appointments]);
+    const activeRecords = records.filter((r) => r.status !== 'Cancelled');
+    const collectedFee = activeRecords.reduce((sum, r) => {
+      const paid = Number(r.paid_amount ?? (r.payment_status === 'Paid' ? r.fee_amount : 0));
+      return sum + (Number.isFinite(paid) ? paid : 0);
+    }, 0);
+    const totalFee = activeRecords.reduce((sum, r) => {
+      if (r.payment_status === 'Free') return sum;
+      return sum + (Number(r.fee_amount) || 0);
+    }, 0);
+    const pendingFee = Math.max(0, totalFee - collectedFee);
+    const paidCount = activeRecords.filter((r) => r.payment_status === 'Paid').length;
+    return { total, inChamber, waiting, completed, collectedFee, pendingFee, paidCount };
+  }, [appointments, records]);
+
+  const STATUS_PRIORITY: Record<string, number> = {
+    'In Chamber': 0,
+    Waiting: 1,
+    'Checked In': 2,
+    Approved: 3,
+    Pending: 4,
+    Completed: 5,
+    Cancelled: 6,
+  };
+
+  const ACTIVE_ARRIVED_STATUSES = new Set(['In Chamber', 'Waiting', 'Checked In']);
+
+  const isRowPresent = (aptId: string, status: string): boolean => {
+    const rec = records.find((r) => String(r.id) === aptId);
+    if (typeof rec?.is_present === 'boolean') return rec.is_present;
+    return ACTIVE_ARRIVED_STATUSES.has(status);
+  };
 
   const filteredAppointments = useMemo(() => {
-    return appointments.filter((apt) => {
-      const matchesType = typeFilter === 'All' || apt.type === typeFilter;
-      const matchesStatus = statusFilter === 'All' || apt.status === statusFilter;
-      return matchesType && matchesStatus;
-    });
-  }, [appointments, typeFilter, statusFilter]);
+    return appointments
+      .filter((apt) => {
+        const present = isRowPresent(apt.id, apt.status);
+        const matchesType = typeFilter === 'All' || apt.type === typeFilter;
+        const matchesStatus =
+          statusFilter === 'All' ||
+          (statusFilter === 'Present'
+            ? present
+            : statusFilter === 'Not Present'
+              ? !present
+              : apt.status === statusFilter);
+        return matchesType && matchesStatus;
+      })
+      .sort((a, b) => {
+        const aPresent = isRowPresent(a.id, a.status) ? 0 : 1;
+        const bPresent = isRowPresent(b.id, b.status) ? 0 : 1;
+        if (aPresent !== bPresent) return aPresent - bPresent;
+        return (STATUS_PRIORITY[a.status] ?? 99) - (STATUS_PRIORITY[b.status] ?? 99);
+      });
+  }, [appointments, records, typeFilter, statusFilter]);
+
+  const handleTogglePresent = async (id: string, currentPresent: boolean) => {
+    const rec = records.find((r) => String(r.id) === id);
+    const nextPresent = !currentPresent;
+    const patch: { is_present: boolean; status?: string } = { is_present: nextPresent };
+    if (nextPresent && rec && ['Pending', 'Approved'].includes(rec.status)) {
+      patch.status = 'Checked In';
+    }
+    try {
+      const updated = await updateAppointmentStatus(Number(id), patch);
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update presence.');
+    }
+  };
+
+  const handleQuickStatusChange = async (id: string, nextStatus: string) => {
+    try {
+      const updated = await updateAppointmentStatus(Number(id), { status: nextStatus });
+      onSaved(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update status.');
+    }
+  };
 
   const handleAddNewAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,31 +284,78 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
     },
     {
       key: 'feeStatus',
-      header: 'Fee Status',
+      header: 'Fee & Payment',
       align: 'center',
-      render: (r) => (
-        <span
-          className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${r.feeStatus === 'Paid'
-            ? 'bg-emerald-50 text-emerald-700'
-            : 'bg-amber-50 text-amber-700'
+      render: (r) => {
+        const rec = records.find((item) => String(item.id) === r.id);
+        const fee = Number(rec?.fee_amount ?? 0);
+        const paid = Number(rec?.paid_amount ?? (r.feeStatus === 'Paid' ? fee : 0));
+        const badgeCls =
+          r.feeStatus === 'Paid'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : r.feeStatus === 'Partial'
+              ? 'bg-cyan-50 text-cyan-700 border-cyan-200'
+              : r.feeStatus === 'Free'
+                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200';
+        return (
+          <div className="inline-flex flex-col items-center gap-0.5 whitespace-nowrap">
+            <span className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${badgeCls}`}>
+              {r.feeStatus} {fee > 0 ? `• ৳${(r.feeStatus === 'Partial' ? paid : fee).toLocaleString()}` : ''}
+            </span>
+            {r.feeStatus === 'Partial' && fee > 0 && (
+              <span className="text-[10px] text-slate-500">of ৳{fee.toLocaleString()}</span>
+            )}
+            {rec?.payment_method && (
+              <span className="text-[10px] text-slate-500">
+                {rec.payment_method}
+                {rec.payment_reference ? ` • ${rec.payment_reference}` : ''}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'present',
+      header: 'Present',
+      align: 'center',
+      sortable: true,
+      sortValue: (r) => (isRowPresent(r.id, r.status) ? 0 : 1),
+      render: (r) => {
+        const present = isRowPresent(r.id, r.status);
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTogglePresent(r.id, present);
+            }}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+              present
+                ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
             }`}
-        >
-          {r.feeStatus}
-        </span>
-      ),
+            title={present ? 'Marked Present (click to mark Not Present)' : 'Not Present (click to mark Present)'}
+          >
+            {present ? 'Present' : 'Not Present'}
+          </button>
+        );
+      },
     },
     {
       key: 'status',
       header: 'Queue Status',
       align: 'center',
       sortable: true,
-      sortValue: (r) => r.status,
+      sortValue: (r) => STATUS_PRIORITY[r.status] ?? 99,
       render: (r) => {
         let cls = 'bg-slate-100 text-slate-700 border-slate-200';
         if (r.status === 'In Chamber') cls = 'bg-[#edf6f2] text-[#006a4e] border-[#006a4e]/30 font-bold';
-        else if (r.status === 'Waiting') cls = 'bg-amber-50 text-amber-700 border-amber-200';
-        else if (r.status === 'Checked In') cls = 'bg-cyan-50 text-cyan-700 border-cyan-200';
+        else if (r.status === 'Waiting') cls = 'bg-amber-50 text-amber-700 border-amber-200 font-semibold';
+        else if (r.status === 'Checked In') cls = 'bg-cyan-50 text-cyan-700 border-cyan-200 font-semibold';
         else if (r.status === 'Completed') cls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        else if (r.status === 'Cancelled') cls = 'bg-rose-50 text-rose-700 border-rose-200';
 
         return (
           <span className={`px-2 py-0.5 rounded-[3px] text-[11px] border whitespace-nowrap ${cls}`}>
@@ -238,42 +368,104 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
       key: 'actions',
       header: 'Action',
       align: 'right',
-      render: (r) => (
-        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onStartConsultation(r);
-            }}
-            className="px-2 py-1 rounded-[3px] bg-[#0c2e4b] hover:bg-[#081e31] text-white text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
-            title="Start Patient Consultation"
-          >
-            <Stethoscope className="w-3 h-3" />
-            <span>Consult</span>
-          </button>
+      render: (r) => {
+        const present = isRowPresent(r.id, r.status);
+        const isOpen = openMenu?.id === r.id;
+        return (
+          <div className="inline-flex justify-end" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              aria-label={`Actions for ${r.patientName}`}
+              onClick={(e) => {
+                if (isOpen) {
+                  setOpenMenu(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                const openUp = window.innerHeight - rect.bottom < 220;
+                setOpenMenu({
+                  id: r.id,
+                  top: openUp ? rect.top - 4 : rect.bottom + 4,
+                  right: Math.max(8, window.innerWidth - rect.right),
+                  openUp,
+                });
+              }}
+              className="w-7 h-7 rounded-md bg-transparent hover:bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenPrescription(r);
-            }}
-            className="px-2 py-1 rounded-[3px] bg-[#006a4e] hover:bg-[#00523c] text-white text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
-            title="Write E-Prescription for patient"
-          >
-            <Pill className="w-3 h-3" />
-            <span>℞ Prescribe</span>
-          </button>
-
-          <TableActionButtons
-            onView={() => setSelectedAppointment(r)}
-            onDelete={() => {}}
-            viewTitle="View appointment details"
-            deleteTitle="Cancel appointment"
-          />
-        </div>
-      ),
+            {isOpen && openMenu && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: openMenu.top,
+                  right: openMenu.right,
+                  transform: openMenu.openUp ? 'translateY(-100%)' : undefined,
+                }}
+                className="z-[9999] w-44 rounded-md border border-slate-200 bg-white py-1 shadow-xl text-left text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    handleTogglePresent(r.id, present);
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{present ? 'Mark Not Present' : 'Mark Present'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onStartConsultation(r);
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                >
+                  <Stethoscope className="w-3.5 h-3.5 text-[#0c2e4b]" />
+                  <span>Consult</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onOpenPrescription(r);
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                >
+                  <Pill className="w-3.5 h-3.5 text-[#006a4e]" />
+                  <span>℞ Prescribe</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setSelectedAppointment(r);
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>View Details</span>
+                </button>
+                <div className="my-1 border-t border-slate-100" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    handleQuickStatusChange(r.id, 'Cancelled');
+                  }}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -298,6 +490,8 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
         width="w-36"
         options={[
           { label: 'All Statuses', value: 'All' },
+          { label: 'Present Only', value: 'Present' },
+          { label: 'Not Present', value: 'Not Present' },
           { label: 'In Chamber', value: 'In Chamber' },
           { label: 'Waiting', value: 'Waiting' },
           { label: 'Checked In', value: 'Checked In' },
@@ -337,12 +531,12 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
           subtitle="Arrived & ready in queue"
         />
         <SummaryCard
-          title="Completed Visits"
-          icon={CheckCircle2}
+          title="Collected Fee"
+          icon={Banknote}
           iconColor="text-emerald-600"
-          value={stats.completed}
-          valueColor="text-slate-900"
-          subtitle="Prescription dispensed / finished"
+          value={`৳${stats.collectedFee.toLocaleString()}`}
+          valueColor="text-emerald-700"
+          subtitle={`Pending: ৳${stats.pendingFee.toLocaleString()} • ${stats.paidCount} Paid`}
         />
       </SummaryCardGrid>
 
@@ -351,7 +545,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
         <div className="bg-white border border-[#006a4e]/25 rounded-md p-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-[3px] bg-[#edf6f2] text-[#006a4e] font-bold text-sm flex items-center justify-center shrink-0">
+              <div className="h-10 min-w-[3.25rem] px-2.5 rounded-[3px] bg-[#edf6f2] text-[#006a4e] font-bold text-xs flex items-center justify-center shrink-0 whitespace-nowrap">
                 {selectedAppointment.tokenNo}
               </div>
               <div>
@@ -428,7 +622,7 @@ export const DoctorAppointmentsView: React.FC<DoctorAppointmentsViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <Video className="w-3.5 h-3.5 text-[#006a4e] shrink-0" />
+              <Banknote className="w-3.5 h-3.5 text-[#006a4e] shrink-0" />
               <div>
                 <p className="text-[11px] text-slate-400">Fee Status</p>
                 <p className="font-semibold text-emerald-700">{selectedAppointment.feeStatus}</p>

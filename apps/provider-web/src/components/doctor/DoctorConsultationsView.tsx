@@ -5,25 +5,66 @@ import {
   Plus,
   Printer,
   Stethoscope,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { ConsultationNote } from '../../data/doctorPortalData';
 import {
-  ConsultationNote,
-  DOCTOR_CONSULTATIONS,
-} from '../../data/doctorPortalData';
+  createDoctorConsultation,
+  deleteDoctorConsultation,
+  fetchDoctorConsultations,
+} from '../../services/doctorApi';
+import { updateAppointmentStatus, type AppointmentRecord } from '../../services/appointmentApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
+import { Input } from '../common/Input';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 
-export const DoctorConsultationsView: React.FC = () => {
-  const [notes, setNotes] = useState<ConsultationNote[]>(DOCTOR_CONSULTATIONS);
+interface DoctorConsultationsViewProps {
+  initialPatient?: {
+    appointment_id?: number | null;
+    name: string;
+    uhid: string;
+    age: number;
+    gender: string;
+    token_serial?: string;
+    status?: string;
+    fee_amount?: number;
+    paid_amount?: number;
+    payment_status?: string;
+    payment_method?: string | null;
+    payment_reference?: string | null;
+    bp?: string | null;
+    weight?: string | null;
+    pulse?: string | null;
+    initial_complaints?: string | null;
+  } | null;
+  onAppointmentSaved?: (record: AppointmentRecord) => void;
+}
+
+export const DoctorConsultationsView: React.FC<DoctorConsultationsViewProps> = ({
+  initialPatient,
+  onAppointmentSaved,
+}) => {
+  const [notes, setNotes] = useState<ConsultationNote[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [selectedNote, setSelectedNote] = useState<ConsultationNote | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [filterFollowUp, setFilterFollowUp] = useState('All');
 
   // New Consultation Note Form State
+  const [appointmentId, setAppointmentId] = useState<number | null>(null);
+  const [tokenSerial, setTokenSerial] = useState('');
+  const [aptStatus, setAptStatus] = useState('In Chamber');
+  const [feeAmount, setFeeAmount] = useState('');
+  const [paidAmount, setPaidAmount] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState('Paid');
+  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [paymentReference, setPaymentReference] = useState('');
   const [patientName, setPatientName] = useState('');
   const [uhid, setUhid] = useState('');
   const [age, setAge] = useState('');
@@ -34,12 +75,48 @@ export const DoctorConsultationsView: React.FC = () => {
   const [pulse, setPulse] = useState('76 bpm');
   const [temp] = useState('98.4 °F');
   const [spo2] = useState('98%');
-  const [weight] = useState('70 kg');
+  const [weight, setWeight] = useState('70 kg');
   const [clinicalFindings, setClinicalFindings] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [investigations, setInvestigations] = useState('');
   const [treatmentPlan, setTreatmentPlan] = useState('');
   const [followUpDays] = useState('7 Days');
+
+  useEffect(() => {
+    setLoading(true);
+    fetchDoctorConsultations()
+      .then((rows) => {
+        setNotes(rows);
+        setErrorMsg('');
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Could not load consultations.');
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (initialPatient?.name) {
+      setAppointmentId(initialPatient.appointment_id ?? null);
+      setTokenSerial(initialPatient.token_serial || '');
+      setAptStatus(initialPatient.status || 'In Chamber');
+      setFeeAmount(initialPatient.fee_amount !== undefined ? String(initialPatient.fee_amount) : '');
+      const initialPaid = initialPatient.paid_amount ?? (initialPatient.payment_status === 'Paid' ? initialPatient.fee_amount : 0);
+      setPaidAmount(initialPaid !== undefined ? String(initialPaid) : '');
+      setPaymentStatus(initialPatient.payment_status || 'Paid');
+      setPaymentMethod(initialPatient.payment_method || 'Cash');
+      setPaymentReference(initialPatient.payment_reference || '');
+      setPatientName(initialPatient.name);
+      setUhid(initialPatient.uhid || '');
+      setAge(initialPatient.age ? String(initialPatient.age) : '');
+      setGender(initialPatient.gender || 'Male');
+      if (initialPatient.bp) setBp(initialPatient.bp);
+      if (initialPatient.weight) setWeight(initialPatient.weight);
+      if (initialPatient.pulse) setPulse(initialPatient.pulse);
+      if (initialPatient.initial_complaints) setChiefComplaints(initialPatient.initial_complaints);
+      setShowNewModal(true);
+    }
+  }, [initialPatient]);
 
   // 4 Summary Metric Cards matching Appointment format
   const stats = useMemo(() => {
@@ -54,46 +131,98 @@ export const DoctorConsultationsView: React.FC = () => {
     return notes.filter((n) => n.followUpDays.includes(filterFollowUp));
   }, [notes, filterFollowUp]);
 
-  const handleCreateNote = (e: React.FormEvent) => {
+  const handleCreateNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!patientName.trim()) return;
+    if (!patientName.trim() || saving) return;
 
-    const newNote: ConsultationNote = {
-      id: `con-${Date.now()}`,
-      uhid: uhid.trim() || `UHID-2024-${Math.floor(1000 + Math.random() * 9000)}`,
-      patientName: patientName.trim(),
-      age: Number(age) || 45,
-      gender,
-      date: '20 Nov 2026',
-      time: '04:45 PM',
-      chiefComplaints,
-      historyOfPresentIllness: historyIllness,
-      vitals: {
-        bp,
-        pulse,
-        temperature: temp,
-        spo2,
-        weight,
-        bmi: '24.5',
-      },
-      clinicalFindings,
-      diagnosis,
-      investigationsOrdered: investigations ? investigations.split(',').map((s) => s.trim()) : [],
-      treatmentPlan,
-      followUpDays,
-    };
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const created = await createDoctorConsultation({
+        appointment_id: appointmentId,
+        patient_uhid: uhid.trim() || undefined,
+        patient_name: patientName.trim(),
+        age: Number(age) || null,
+        gender,
+        chief_complaints: chiefComplaints,
+        history_of_present_illness: historyIllness,
+        vitals: {
+          bp,
+          pulse,
+          temperature: temp,
+          spo2,
+          weight,
+          bmi: '24.5',
+        },
+        clinical_findings: clinicalFindings,
+        diagnosis,
+        investigations_ordered: investigations
+          ? investigations.split(',').map((s) => s.trim()).filter(Boolean)
+          : [],
+        treatment_plan: treatmentPlan,
+        follow_up_days: followUpDays,
+      });
 
-    setNotes([newNote, ...notes]);
-    setShowNewModal(false);
-    setPatientName('');
-    setUhid('');
-    setAge('');
-    setChiefComplaints('');
-    setHistoryIllness('');
-    setClinicalFindings('');
-    setDiagnosis('');
-    setInvestigations('');
-    setTreatmentPlan('');
+      if (appointmentId) {
+        const feeNum = feeAmount !== '' ? Math.max(0, Number(feeAmount) || 0) : undefined;
+        const paidNum =
+          paymentStatus === 'Free' || paymentStatus === 'Pending'
+            ? 0
+            : paymentStatus === 'Paid'
+              ? feeNum
+              : paidAmount !== ''
+                ? Math.max(0, Number(paidAmount) || 0)
+                : 0;
+        const isNonCash =
+          (paymentStatus === 'Paid' || paymentStatus === 'Partial') &&
+          paymentMethod !== 'Cash';
+
+        const updatedApt = await updateAppointmentStatus(appointmentId, {
+          token_serial: tokenSerial.trim() || undefined,
+          status: aptStatus,
+          fee_amount: feeNum,
+          paid_amount: paidNum,
+          payment_status: paymentStatus,
+          payment_method:
+            paymentStatus === 'Free' || paymentStatus === 'Pending' ? null : paymentMethod,
+          payment_reference: isNonCash ? (paymentReference.trim() || null) : null,
+          bp,
+          weight,
+          pulse,
+          initial_complaints: chiefComplaints,
+        });
+        onAppointmentSaved?.(updatedApt);
+      }
+
+      setNotes((prev) => [created, ...prev]);
+      setShowNewModal(false);
+      setAppointmentId(null);
+      setPatientName('');
+      setUhid('');
+      setAge('');
+      setChiefComplaints('');
+      setHistoryIllness('');
+      setClinicalFindings('');
+      setDiagnosis('');
+      setInvestigations('');
+      setTreatmentPlan('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save consultation note.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteNote = async (id: string) => {
+    try {
+      await deleteDoctorConsultation(id);
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      if (selectedNote?.id === id) {
+        setSelectedNote(null);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete consultation note.');
+    }
   };
 
   const columns: DataTableColumn<ConsultationNote>[] = [
@@ -192,6 +321,14 @@ export const DoctorConsultationsView: React.FC = () => {
             title="Print Note"
           >
             <Printer className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteNote(r.id)}
+            className="p-1 rounded-[3px] hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+            title="Delete Note"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       ),
@@ -337,16 +474,21 @@ export const DoctorConsultationsView: React.FC = () => {
         }
         filters={toolbarFilters}
         actionButton={toolbarActions}
-        emptyMessage="No consultation notes found."
+        emptyMessage={loading ? 'Loading consultations...' : 'No consultation notes recorded yet.'}
         onRowClick={(item) => setSelectedNote(item)}
         showSerial={true}
       />
+      {errorMsg && (
+        <div className="px-3 py-2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+          {errorMsg}
+        </div>
+      )}
 
       {/* New Consultation Note Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-white rounded-[3px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="p-3 bg-white border-b border-slate-200 flex items-center justify-between sticky top-0 z-10">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-2">
+          <div className="bg-white rounded-[3px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[82vh] lg:max-h-[74vh] overflow-y-auto">
+            <div className="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center gap-2">
                 <Stethoscope className="w-4 h-4 text-[#006a4e]" />
                 <h3 className="text-sm font-bold text-slate-900">
@@ -362,141 +504,179 @@ export const DoctorConsultationsView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateNote} className="p-4 space-y-3 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <form onSubmit={handleCreateNote} className="p-2.5 sm:p-3 space-y-1.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                 <div className="sm:col-span-2">
-                  <label className="block text-slate-700 font-bold mb-1">Patient Name *</label>
-                  <input
+                  <Input
+                    label="Patient Name *"
                     type="text"
                     value={patientName}
                     onChange={(e) => setPatientName(e.target.value)}
+                    disabled={Boolean(appointmentId)}
                     required
                     placeholder="e.g. Md. Rahim Uddin"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+                    className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">UHID</label>
-                  <input
-                    type="text"
-                    value={uhid}
-                    onChange={(e) => setUhid(e.target.value)}
-                    placeholder="Auto-generated if empty"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+                <Input
+                  label="UHID"
+                  type="text"
+                  value={uhid}
+                  onChange={(e) => setUhid(e.target.value)}
+                  disabled={Boolean(appointmentId)}
+                  placeholder="Auto-generated if empty"
+                  className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    label="Age"
+                    type="number"
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    disabled={Boolean(appointmentId)}
+                    placeholder="Age"
+                    className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                  />
+                  <DropdownSelect
+                    label="Gender"
+                    width="w-full"
+                    size="responsive"
+                    disabled={Boolean(appointmentId)}
+                    value={gender}
+                    onChange={setGender}
+                    options={['Male', 'Female', 'Other']}
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">Age &amp; Gender</label>
-                  <div className="flex gap-1">
-                    <input
-                      type="number"
-                      value={age}
-                      onChange={(e) => setAge(e.target.value)}
-                      placeholder="Age"
-                      className="w-16 px-2 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+              </div>
+
+              {appointmentId && (
+                <div className="space-y-2 p-2.5 rounded bg-emerald-50/60 border border-emerald-200/70">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+                    <Input
+                      label="Serial Token"
+                      type="text"
+                      value={tokenSerial}
+                      disabled
+                      placeholder="TK-01"
+                      className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
                     />
-                    <select
-                      value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      className="flex-1 px-1 py-1.5 border border-slate-300 rounded text-xs bg-white"
-                    >
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
-                    </select>
+                    <DropdownSelect
+                      label="Serial Status"
+                      width="w-full"
+                      size="responsive"
+                      value={aptStatus}
+                      onChange={setAptStatus}
+                      options={['Checked In', 'Waiting', 'In Chamber', 'Completed']}
+                    />
+                    <Input
+                      label="Total Fee (৳)"
+                      type="number"
+                      min={0}
+                      value={feeAmount}
+                      disabled
+                      placeholder="1200"
+                      className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                    />
+                    <DropdownSelect
+                      label="Payment Status"
+                      width="w-full"
+                      size="responsive"
+                      value={paymentStatus}
+                      onChange={(val) => {
+                        setPaymentStatus(val);
+                        if (val === 'Paid') setPaidAmount(feeAmount);
+                        else if (val === 'Free' || val === 'Pending') setPaidAmount('0');
+                      }}
+                      options={['Pending', 'Paid', 'Partial', 'Free']}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                    <Input
+                      label="Collected Amount (৳)"
+                      type="number"
+                      min={0}
+                      disabled={paymentStatus === 'Free' || paymentStatus === 'Pending'}
+                      value={paidAmount}
+                      onChange={(e) => setPaidAmount(e.target.value)}
+                      placeholder="1200"
+                      className="h-8! xl:h-9! text-xs disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                    />
+                    <DropdownSelect
+                      label="Payment Method"
+                      width="w-full"
+                      size="responsive"
+                      disabled={paymentStatus === 'Free' || paymentStatus === 'Pending'}
+                      value={paymentMethod}
+                      onChange={setPaymentMethod}
+                      options={['Cash', 'bKash', 'Nagad', 'Card', 'Bank']}
+                    />
+                    {(paymentStatus === 'Paid' || paymentStatus === 'Partial') &&
+                      paymentMethod !== 'Cash' && (
+                        <Input
+                          label={
+                            paymentMethod === 'Card'
+                              ? 'Card No. / Last 4 *'
+                              : `${paymentMethod} No. / TrxID *`
+                          }
+                          type="text"
+                          required
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                          placeholder={paymentMethod === 'Card' ? '**** 4242' : '017XXXXXXXX'}
+                          className="h-8! xl:h-9! text-xs"
+                        />
+                      )}
                   </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Chief Complaints *</label>
-                <input
+              <Input
+                label="Initial Problem / Chief Complaints *"
+                type="text"
+                value={chiefComplaints}
+                onChange={(e) => setChiefComplaints(e.target.value)}
+                required
+                placeholder="e.g. Chest tightness, fever, headache..."
+                className="h-8! xl:h-9! text-xs"
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                <Input
+                  label="BP (mmHg)"
                   type="text"
-                  value={chiefComplaints}
-                  onChange={(e) => setChiefComplaints(e.target.value)}
-                  required
-                  placeholder="e.g. Exertional chest tightness for 3 weeks"
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+                  value={bp}
+                  onChange={(e) => setBp(e.target.value)}
+                  placeholder="120/80 mmHg"
+                  className="h-8! xl:h-9! text-xs font-mono"
                 />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">History of Present Illness</label>
-                <textarea
-                  rows={2}
-                  value={historyIllness}
-                  onChange={(e) => setHistoryIllness(e.target.value)}
-                  placeholder="Clinical progression, aggravating/relieving factors..."
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">BP (mmHg)</label>
-                  <input
-                    type="text"
-                    value={bp}
-                    onChange={(e) => setBp(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">Pulse (bpm)</label>
-                  <input
-                    type="text"
-                    value={pulse}
-                    onChange={(e) => setPulse(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-slate-700 font-bold mb-1">Provisional Diagnosis *</label>
-                  <input
-                    type="text"
-                    value={diagnosis}
-                    onChange={(e) => setDiagnosis(e.target.value)}
-                    required
-                    placeholder="e.g. Stable Angina Pectoris (ICD-10 I20.9)"
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-semibold focus:ring-1 focus:ring-[#006a4e]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Clinical Findings &amp; Examination</label>
-                <input
+                <Input
+                  label="Weight"
                   type="text"
-                  value={clinicalFindings}
-                  onChange={(e) => setClinicalFindings(e.target.value)}
-                  placeholder="Auscultation, heart sounds, S1+S2, chest clear..."
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  placeholder="70 kg"
+                  className="h-8! xl:h-9! text-xs font-mono"
                 />
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Investigations Ordered (Comma separated)</label>
-                <input
+                <Input
+                  label="Pulse (bpm)"
                   type="text"
-                  value={investigations}
-                  onChange={(e) => setInvestigations(e.target.value)}
-                  placeholder="e.g. CBC, Lipid Profile, 12-lead ECG, Echo 2D"
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
+                  value={pulse}
+                  onChange={(e) => setPulse(e.target.value)}
+                  placeholder="76 bpm"
+                  className="h-8! xl:h-9! text-xs font-mono"
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Treatment Plan &amp; Advice</label>
-                <textarea
-                  rows={2}
-                  value={treatmentPlan}
-                  onChange={(e) => setTreatmentPlan(e.target.value)}
-                  placeholder="Medical therapy, lifestyle modification, diet..."
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-[#006a4e]"
-                />
-              </div>
+              <Input
+                label="Provisional Diagnosis"
+                type="text"
+                value={diagnosis}
+                onChange={(e) => setDiagnosis(e.target.value)}
+                placeholder="Optional initial diagnosis / note"
+                className="h-8! xl:h-9! text-xs"
+              />
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowNewModal(false)}

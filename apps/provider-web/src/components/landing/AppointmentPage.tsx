@@ -426,7 +426,6 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
               onClick={onBack}
               className="inline-flex items-center gap-1.5 font-semibold text-white hover:text-cyan-200 transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>
             </button>
             <span className="text-white/40">/</span>
@@ -1208,7 +1207,6 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                   className="w-full py-2.5 px-5 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>Confirm Appointment</span>
-                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </form>
@@ -1297,7 +1295,6 @@ export const AppointmentPage: React.FC<AppointmentPageProps> = ({
                     className="w-full py-2.5 px-4 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
                   >
                     <span>{isSubmitting ? 'Issuing Ticket...' : 'Confirm Appointment'}</span>
-                    <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>

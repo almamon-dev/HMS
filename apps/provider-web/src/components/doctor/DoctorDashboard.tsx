@@ -101,7 +101,14 @@ const VerifiedDoctorDashboard: React.FC<DoctorDashboardProps> = ({
   const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
   const todaysRecords = records.filter(a => a.appointment_date.slice(0, 10) === date);
   const patients = patientsFromAppointments(records);
-  const queue = queueFromAppointments(todaysRecords);
+  const queue = queueFromAppointments(
+    records.filter(
+      a =>
+        a.appointment_date.slice(0, 10) === date ||
+        a.is_present ||
+        ['Checked In', 'Waiting', 'Calling', 'In Chamber', 'In Consultation', 'Hold', 'In Diagnostics'].includes(a.status),
+    ),
+  );
   const [currentModule, setCurrentModule] = useState<string>(() => resolveInitial(initialModule));
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
@@ -137,6 +144,24 @@ const VerifiedDoctorDashboard: React.FC<DoctorDashboardProps> = ({
   };
 
   // Cross-screen selected patient for starting consultation / prescription
+  const [activePatientForConsult, setActivePatientForConsult] = useState<{
+    appointment_id?: number | null;
+    name: string;
+    uhid: string;
+    age: number;
+    gender: string;
+    token_serial?: string;
+    status?: string;
+    fee_amount?: number;
+    paid_amount?: number;
+    payment_status?: string;
+    payment_method?: string | null;
+    payment_reference?: string | null;
+    bp?: string | null;
+    weight?: string | null;
+    pulse?: string | null;
+    initial_complaints?: string | null;
+  } | null>(null);
   const [activePatientForRx, setActivePatientForRx] = useState<{
     name: string;
     uhid: string;
@@ -144,7 +169,30 @@ const VerifiedDoctorDashboard: React.FC<DoctorDashboardProps> = ({
     gender: string;
   } | null>(null);
 
-  const handleStartConsultation = (_patientOrApt?: any) => {
+  const handleStartConsultation = (patientOrApt?: any) => {
+    if (patientOrApt) {
+      const matchedRecord = records.find((rec) => String(rec.id) === String(patientOrApt.id));
+      setActivePatientForConsult({
+        appointment_id: matchedRecord ? matchedRecord.id : (typeof patientOrApt.id === 'number' ? patientOrApt.id : null),
+        name: patientOrApt.patientName || patientOrApt.patient_name || patientOrApt.name || '',
+        uhid: patientOrApt.uhid || patientOrApt.patient_uhid || '',
+        age: Number(patientOrApt.age) || 45,
+        gender: patientOrApt.gender || 'Male',
+        token_serial: matchedRecord?.token_serial,
+        status: matchedRecord?.status,
+        fee_amount: matchedRecord?.fee_amount,
+        paid_amount: matchedRecord?.paid_amount,
+        payment_status: matchedRecord?.payment_status,
+        payment_method: matchedRecord?.payment_method,
+        payment_reference: matchedRecord?.payment_reference,
+        bp: matchedRecord?.bp ?? patientOrApt.bp ?? null,
+        weight: matchedRecord?.weight ?? patientOrApt.weight ?? null,
+        pulse: matchedRecord?.pulse ?? patientOrApt.pulse ?? null,
+        initial_complaints: matchedRecord?.initial_complaints ?? patientOrApt.initial_complaints ?? patientOrApt.chiefComplaint ?? null,
+      });
+    } else {
+      setActivePatientForConsult(null);
+    }
     navigateToModule('consultations');
   };
 
@@ -193,7 +241,7 @@ const VerifiedDoctorDashboard: React.FC<DoctorDashboardProps> = ({
         );
 
       case 'consultations':
-        return <DoctorConsultationsView />;
+        return <DoctorConsultationsView initialPatient={activePatientForConsult} onAppointmentSaved={saveRecord} />;
 
       case 'clinical-records':
         return <DoctorClinicalRecordsView />;

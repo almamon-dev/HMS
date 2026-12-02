@@ -24,7 +24,11 @@ export interface AppointmentRecord {
   priority: 'Normal' | 'Urgent' | 'Very Urgent' | 'Emergency' | 'Low' | string;
   source: string;
   fee_amount: number;
-  payment_status: 'Paid' | 'Pending' | 'Free' | string;
+  paid_amount?: number;
+  payment_status: 'Paid' | 'Pending' | 'Partial' | 'Free' | string;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  collected_at?: string | null;
   status:
     | 'Pending'
     | 'Approved'
@@ -36,6 +40,13 @@ export interface AppointmentRecord {
     | 'Cancelled'
     | string;
   notes: string | null;
+  is_present?: boolean;
+  bp?: string | null;
+  weight?: string | null;
+  pulse?: string | null;
+  temperature?: string | null;
+  spo2?: string | null;
+  initial_complaints?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -226,9 +237,21 @@ export async function updateAppointmentStatus(
   id: number,
   patch: {
     status?: string;
+    is_present?: boolean;
     priority?: string;
+    token_serial?: string;
+    fee_amount?: number;
+    paid_amount?: number;
     payment_status?: string;
+    payment_method?: string | null;
+    payment_reference?: string | null;
     notes?: string | null;
+    bp?: string;
+    weight?: string;
+    pulse?: string;
+    temperature?: string;
+    spo2?: string;
+    initial_complaints?: string;
   },
 ): Promise<AppointmentRecord> {
   const res = await fetch(`${API_BASE_URL}/v1/appointments/${id}/status`, {
