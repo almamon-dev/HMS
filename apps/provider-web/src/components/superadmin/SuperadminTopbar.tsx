@@ -1,3 +1,4 @@
+import { getAuthSession } from '../../utils/auth';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -199,7 +200,7 @@ export const SuperadminTopbar: React.FC<SuperadminTopbarProps> = ({
                 <div className="px-3 py-1.5 border-b border-slate-100">
                   <div className="font-bold text-slate-900">Super Admin</div>
                   <div className="text-[11px] text-slate-400">
-                    superadmin@hospital.local
+                    {getAuthSession()?.email}
                   </div>
                 </div>
 

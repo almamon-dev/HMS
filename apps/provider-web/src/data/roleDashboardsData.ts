@@ -29,9 +29,9 @@ export const ROLE_WORKSPACES: Record<string, RoleWorkspaceConfig> = {
   admin: {
     navItems: [
       { id: 'overview', label: 'Operations Overview' },
+      { id: 'doctor-accounts', label: 'Doctor List' },
       { id: 'departments', label: 'Departments & Units' },
       { id: 'staff', label: 'Staff Roster' },
-      { id: 'approvals', label: 'Pending Approvals' },
     ],
     kpis: [
       { label: 'Active Departments', value: '14 Units', note: 'All OPD wings operational' },

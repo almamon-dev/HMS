@@ -19,7 +19,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Crown',
     badgeBg: 'bg-emerald-50 text-emerald-600 border-emerald-100',
     badgeColor: '#059669',
-    email: 'superadmin@hospital.local',
+    email: '',
     role: 'Full Administration',
   },
   {
@@ -30,7 +30,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Target',
     badgeBg: 'bg-teal-50 text-teal-600 border-teal-100',
     badgeColor: '#0d9488',
-    email: 'admin@hospital.local',
+    email: '',
     role: 'Operations & Staff',
   },
   {
@@ -41,7 +41,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Stethoscope',
     badgeBg: 'bg-cyan-50 text-cyan-600 border-cyan-100',
     badgeColor: '#0891b2',
-    email: 'doctor@hospital.local',
+    email: '',
     role: 'Clinical Workspace',
   },
   {
@@ -52,7 +52,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Syringe',
     badgeBg: 'bg-teal-50 text-teal-600 border-teal-100',
     badgeColor: '#0f766e',
-    email: 'nurse@hospital.local',
+    email: '',
     role: 'Ward & Nursing Rounds',
   },
   {
@@ -63,7 +63,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Pill',
     badgeBg: 'bg-amber-50 text-amber-600 border-amber-100',
     badgeColor: '#d97706',
-    email: 'pharmacist@hospital.local',
+    email: '',
     role: 'Pharmacy Inventory',
   },
   {
@@ -74,7 +74,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Microscope',
     badgeBg: 'bg-sky-50 text-sky-600 border-sky-100',
     badgeColor: '#0284c7',
-    email: 'pathologist@hospital.local',
+    email: '',
     role: 'Lab Diagnostic',
   },
   {
@@ -85,7 +85,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Scan',
     badgeBg: 'bg-blue-50 text-blue-600 border-blue-100',
     badgeColor: '#2563eb',
-    email: 'radiologist@hospital.local',
+    email: '',
     role: 'Imaging & Scans',
   },
   {
@@ -96,7 +96,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'BadgeDollarSign',
     badgeBg: 'bg-emerald-50 text-emerald-600 border-emerald-100',
     badgeColor: '#059669',
-    email: 'accountant@hospital.local',
+    email: '',
     role: 'Hospital Accounts',
   },
   {
@@ -107,7 +107,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'PhoneCall',
     badgeBg: 'bg-teal-50 text-teal-600 border-teal-100',
     badgeColor: '#0d9488',
-    email: 'reception@hospital.local',
+    email: '',
     role: 'Front Desk & Calls',
   },
   {
@@ -118,7 +118,7 @@ export const ROLES_DATA: RoleCard[] = [
     iconName: 'Bed',
     badgeBg: 'bg-cyan-50 text-cyan-600 border-cyan-100',
     badgeColor: '#06b6d4',
-    email: 'patient@hospital.local',
+    email: '',
     role: 'Self-Service Portal',
   },
   {

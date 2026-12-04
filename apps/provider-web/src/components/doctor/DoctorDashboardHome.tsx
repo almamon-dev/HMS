@@ -1,6 +1,7 @@
+import type { AppointmentDoctor } from '../../services/appointmentApi';
 import {
   AlertTriangle,
-  Bed,
+  Users,
   CalendarCheck,
   Clock,
   FileText,
@@ -12,10 +13,8 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import {
-  CURRENT_DOCTOR,
-  DOCTOR_APPOINTMENTS,
   DOCTOR_LAB_ORDERS,
-  DOCTOR_LIVE_QUEUE,
+  DoctorQueueItem,
   DoctorAppointment,
 } from '../../data/doctorPortalData';
 import { DataTable, DataTableColumn } from '../common/DataTable';
@@ -23,18 +22,22 @@ import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 import { TableActionButtons } from '../common/TableActionButtons';
 
 interface DoctorDashboardHomeProps {
+  appointments: DoctorAppointment[];
+  queue: DoctorQueueItem[];
+  patientCount: number;
+  doctor: AppointmentDoctor | null;
   onNavigate: (moduleId: string) => void;
   onOpenPrescriptionModal?: () => void;
   onOpenPrescription?: (appointment: any) => void;
 }
 
 export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
-  onNavigate,
+  appointments, queue, patientCount, doctor, onNavigate,
   onOpenPrescriptionModal,
   onOpenPrescription,
 }) => {
-  const currentInChamber = DOCTOR_LIVE_QUEUE.find((q) => q.status === 'In Chamber');
-  const waitingPatients = DOCTOR_LIVE_QUEUE.filter((q) => q.status === 'Waiting');
+  const currentInChamber = queue.find((q) => q.status === 'In Chamber');
+  const waitingPatients = queue.filter((q) => q.status === 'Waiting');
   const criticalLabAlerts = DOCTOR_LAB_ORDERS.filter((l) => l.status === 'Critical Alert');
   const [selectedAppointment, setSelectedAppointment] = useState<DoctorAppointment | null>(null);
 
@@ -176,8 +179,8 @@ export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
           title="Today's Appointments"
           icon={CalendarCheck}
           iconColor="text-[#006a4e]"
-          value={`${DOCTOR_APPOINTMENTS.length} Consultations`}
-          subtitle="5 in-person • 2 teleconsultations"
+          value={`${appointments.length} Consultations`}
+          subtitle={`${appointments.filter(a => a.type === 'Video Teleconsult').length} video consultations`}
         />
         <SummaryCard
           title="Queue Waiting"
@@ -185,15 +188,15 @@ export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
           iconColor="text-amber-600"
           value={`${waitingPatients.length} Patients`}
           valueColor="text-amber-600"
-          subtitle={`Inside chamber: ${currentInChamber?.tokenNo || '#06'}`}
+          subtitle={`Inside chamber: ${currentInChamber?.tokenNo || '—'}`}
         />
         <SummaryCard
-          title="Inpatient Rounds"
-          icon={Bed}
+          title="My Patients"
+          icon={Users}
           iconColor="text-cyan-600"
-          value="3 Patients"
+          value={patientCount}
           valueColor="text-cyan-700"
-          subtitle="Cardiac ward 3 & ICU rounds"
+          subtitle="Distinct patients in your bookings"
         />
         <SummaryCard
           title="Critical Lab Alerts"
@@ -209,13 +212,13 @@ export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
       <div className="bg-white p-3 rounded-[4px] border border-slate-200/90 border-l-4 border-l-[#0c2e4b] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-[3px] bg-slate-100 text-slate-800 flex items-center justify-center font-bold text-sm border border-slate-200 shrink-0">
-            {currentInChamber?.tokenNo || '#06'}
+            {currentInChamber?.tokenNo || '—'}
           </div>
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-xs font-bold text-slate-900">
-                {CURRENT_DOCTOR.name} • {CURRENT_DOCTOR.room}
+                {doctor?.name || 'Doctor workstation'} • {doctor?.chamber_room}
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded-[3px] bg-slate-100 text-slate-700 font-semibold border border-slate-200">
                 Active Session
@@ -224,7 +227,7 @@ export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
             <div className="text-[11px] text-slate-500 mt-0.5">
               {currentInChamber
                 ? `Currently Inside: ${currentInChamber.patientName} (${currentInChamber.uhid}) • Visit Type: ${currentInChamber.visitType} • Wait: ${currentInChamber.waitTime}`
-                : 'Chamber is ready • Next patient waiting outside'}
+                : 'No patient in chamber'}
             </div>
           </div>
         </div>
@@ -379,7 +382,7 @@ export const DoctorDashboardHome: React.FC<DoctorDashboardHomeProps> = ({
 
       {/* Appointment-Styled Enterprise DataTable */}
       <DataTable<DoctorAppointment>
-        data={DOCTOR_APPOINTMENTS}
+        data={appointments}
         columns={columns}
         keyExtractor={(item) => item.id}
         searchPlaceholder="Search token, patient name, UHID, or complaint..."

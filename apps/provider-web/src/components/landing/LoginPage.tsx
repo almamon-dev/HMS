@@ -1,16 +1,11 @@
+import { Input } from '../common/Input';
 import {
-  Activity,
-  ArrowLeft,
   ArrowRight,
-  Eye,
-  EyeOff,
   Lock,
-  Mail,
-  Phone,
-  ShieldCheck,
+  Stethoscope,
 } from 'lucide-react';
-import React, { useState } from 'react';
-import { HospitalLogo } from '../common/HospitalLogo';
+import React, { useEffect, useState } from 'react';
+import { PortalFormLayout } from './PortalFormLayout';
 import { ROLES_DATA, RoleCard } from '../../data/rolesData';
 
 interface LoginPageProps {
@@ -18,16 +13,23 @@ interface LoginPageProps {
   initialRoleId?: string;
   authNotice?: string;
   onBack: () => void;
-  onLoginSuccess: (card: RoleCard, token?: string) => void;
+  onLoginSuccess: (card: RoleCard, token: string, remember: boolean) => void;
 }
 
-interface QuickDemoRoleButton {
+interface PortalRoleButton {
   roleId: string;
   label: string;
   bgClass: string;
 }
 
-const QUICK_DEMO_BUTTONS: QuickDemoRoleButton[] = [
+interface DemoCredential {
+  role: string;
+  label: string;
+  email: string;
+  password: string;
+}
+
+const PORTAL_ROLE_BUTTONS: PortalRoleButton[] = [
   {
     roleId: 'superadmin',
     label: 'Super Admin',
@@ -89,19 +91,45 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const [email, setEmail] = useState<string>(initialEmail);
   const [password, setPassword] = useState<string>('');
-  const [showPassword, setShowPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [showResetHelp, setShowResetHelp] = useState<boolean>(false);
-  const [selectedDemoRoleId, setSelectedDemoRoleId] = useState<string>(initialRoleId);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(initialRoleId);
+  const [demoCredentials, setDemoCredentials] = useState<Record<string, DemoCredential>>({});
+  const verificationDialog = React.useRef<HTMLDialogElement>(null);
   const [formError, setFormError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  React.useEffect(() => {
-    if (initialRoleId) {
-      handlePrefillDemoRole(initialRoleId);
-    }
-  }, [initialRoleId]);
+  useEffect(() => {
+    let cancelled = false;
+    const apiBase =
+      import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
 
+    fetch(`${apiBase}/v1/auth/demo-credentials`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !Array.isArray(data.credentials)) {
+          return;
+        }
+        const map: Record<string, DemoCredential> = {};
+        for (const item of data.credentials as DemoCredential[]) {
+          if (item?.role && item?.email) {
+            map[item.role] = item;
+          }
+        }
+        setDemoCredentials(map);
+        if (initialRoleId && !initialEmail && map[initialRoleId]) {
+          setEmail(map[initialRoleId].email);
+          setPassword(map[initialRoleId].password);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialEmail, initialRoleId]);
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedEmail = email.trim().toLowerCase();
@@ -115,17 +143,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    const matchedRole = ROLES_DATA.find(
-      (role) => role.email && role.email.toLowerCase() === normalizedEmail
-    );
-
     setIsSubmitting(true);
     setFormError('');
 
-    // 1. Try real Laravel backend API
     try {
       const apiBase =
-        import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+        import.meta.env.VITE_API_BASE_URL || 'http://localhost:8005/api';
       const response = await fetch(`${apiBase}/v1/auth/login`, {
         method: 'POST',
         headers: {
@@ -134,331 +157,187 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         },
         body: JSON.stringify({
           email: normalizedEmail,
-          password: password.trim(),
+          password,
         }),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.user) {
-          const roleFromApi = ROLES_DATA.find((r) => r.id === data.user.role) || matchedRole;
-          if (roleFromApi) {
-            setIsSubmitting(false);
-            onLoginSuccess(roleFromApi, data.token);
-            return;
-          }
-        }
-      } else {
-        const errJson = await response.json().catch(() => null);
-        if (errJson?.message) {
-          setFormError(errJson.message);
-          setIsSubmitting(false);
-          return;
-        }
+      const data = await response.json();
+      if (!response.ok) {
+        if (data.code === 'doctor_verification_required') verificationDialog.current?.showModal();
+        else setFormError(data.message || 'Sign-in failed.');
+        return;
       }
+      const role = ROLES_DATA.find(r => r.id === data.user?.role);
+      if (!data.success || !role || !data.user.email || typeof data.token !== 'string' || !data.token) {
+        setFormError('Unable to verify this portal account.');
+        return;
+      }
+      onLoginSuccess({ ...role, email: data.user.email }, data.token, rememberMe);
     } catch {
-      // Backend not running / offline - fall back to demo accounts
+      setFormError('Could not reach the sign-in service. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
-
-    // 2. Demo fallback
-    if (!matchedRole) {
-      setFormError(
-        'Unrecognized email. Use a portal email (e.g. superadmin@hospital.local) or click a Quick Demo Login button below.'
-      );
-      return;
-    }
-
-    setFormError('');
-    onLoginSuccess(matchedRole);
   };
 
-  const handlePrefillDemoRole = (roleId: string) => {
-    const matched = ROLES_DATA.find((role) => role.id === roleId);
-    if (!matched) return;
-    setEmail(matched.email || `${matched.id}@hospital.local`);
-    setPassword('password123');
-    setSelectedDemoRoleId(matched.id);
+  const selectRole = (roleId: string) => {
+    setSelectedRoleId(roleId);
     setFormError('');
+    const cred = demoCredentials[roleId];
+    if (cred) {
+      setEmail(cred.email);
+      setPassword(cred.password);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#f8faf9] grid grid-cols-1 lg:grid-cols-12 font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Left Column: Hospital Brand Showcase */}
-      <aside className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-[#003b2a] via-[#006a4e] to-[#008ba8] text-white p-10 xl:p-12 flex-col justify-between relative overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="absolute -right-24 -bottom-24 w-80 h-80 rounded-full bg-white/5 pointer-events-none"
-        />
+    <PortalFormLayout onBack={onBack}>
+      <dialog ref={verificationDialog} aria-labelledby="doctor-verification-title"
+        className="fixed inset-0 m-auto w-[min(90vw,24rem)] rounded-lg bg-white p-6 shadow-xl backdrop:bg-slate-900/50">
+        <h2 id="doctor-verification-title" className="font-bold text-slate-900">Doctor verification required</h2>
+        <p className="my-3 text-sm text-slate-600">A hospital administrator must verify your account before you can access the doctor dashboard.</p>
+        <form method="dialog"><button className="rounded bg-[#006a4e] px-4 py-2 text-sm text-white">OK</button></form>
+      </dialog>
+      {/* Login Heading */}
+      <div>
+        <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+          Portal Sign In
+        </h2>
+        <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          Sign in using your hospital account.
+        </p>
+      </div>
 
-        {/* Top Navigation + Brand Logo */}
-        <div className="space-y-10 relative z-10">
+      {/* Auth Notice Banner */}
+      {authNotice && (
+        <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-[4px] text-xs text-amber-900 flex items-start gap-2.5 shadow-xs">
+          <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold text-amber-950">Access Restricted</p>
+            <p className="text-[11.5px] text-amber-800 mt-0.5">{authNotice}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Standard Sign-In Form */}
+      <form onSubmit={handleFormSubmit} className="space-y-4">
+        <Input id="login-email" label="Email Address *" type="email" required
+          autoComplete="username" placeholder="Enter your email" value={email} onChange={(e) => {
+            setEmail(e.target.value);
+            setFormError('');
+          }} />
+        <Input id="login-password" label="Password *" type="password" required
+          autoComplete="current-password" placeholder="Enter password" value={password} onChange={(e) => {
+            setPassword(e.target.value);
+            setFormError('');
+          }} />
+
+        <div className="flex items-center justify-between text-xs">
+          <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="w-3.5 h-3.5 rounded-sm border-slate-300 text-[#006a4e] focus:ring-[#0094b6]"
+            />
+            <span>Remember me</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setShowResetHelp((prev) => !prev)}
+            className="font-semibold text-[#0094b6] hover:underline cursor-pointer"
+          >
+            Forgot password?
+          </button>
+        </div>
+
+        {showResetHelp && (
+          <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2">
+            Contact the Superadmin IT Desk (Ext. 101) to reset your password.
+          </p>
+        )}
+
+        {formError && (
+          <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-[3px] px-3 py-2">
+            {formError}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full h-11 px-5 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-70 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span>{isSubmitting ? 'Signing in...' : 'Sign In'}</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+
+        {selectedRoleId === 'doctor' && (
+          <div className="pt-1 text-center">
+            <a
+              href="/doctors/register"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0c2e4b] hover:text-[#006a4e] hover:underline cursor-pointer"
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              <span>New Doctor? Create Doctor Account</span>
+            </a>
+          </div>
+        )}
+      </form>
+
+      {/* QUICK DEMO LOGIN 3x3 Grid */}
+      <div className="pt-5 border-t border-slate-200 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-600">
+            Portal roles
+          </span>
+          <span className="text-xs font-medium text-[#006a4e]">
+            {selectedRoleId
+              ? `Selected: ${ROLES_DATA.find((r) => r.id === selectedRoleId)?.title
+              }`
+              : 'Select a portal'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {PORTAL_ROLE_BUTTONS.map((btn) => {
+            const isSelected = selectedRoleId === btn.roleId;
+            return (
+              <button
+                key={btn.roleId}
+                type="button"
+                onClick={() => selectRole(btn.roleId)}
+                className={`h-10 px-2.5 rounded-[3px] text-white text-xs sm:text-[13px] font-bold transition-all flex items-center justify-center truncate cursor-pointer ${btn.bgClass} ${isSelected ? 'ring-2 ring-offset-1 ring-slate-900/40' : ''
+                  }`}
+              >
+                {btn.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
+          <button
+            type="button"
+            onClick={() => selectRole('patient')}
+            className={`font-semibold hover:underline cursor-pointer ${selectedRoleId === 'patient'
+              ? 'text-[#0094b6] underline'
+              : 'text-[#006a4e]'
+              }`}
+          >
+            Patient Portal
+          </button>
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white transition-colors cursor-pointer"
+            className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Hospital Website</span>
+            Public Website
           </button>
-
-          <HospitalLogo
-            size="lg"
-            theme="dark"
-            title="Green Life Hospital"
-            subtitle="Clinical ERP & Healthcare Portal"
-          />
-
-          <div className="space-y-4 max-w-md pt-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[3px] bg-white/15 text-emerald-100 text-[11px] font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5 text-cyan-200" />
-              <span>Unified HMS Portal Suite</span>
-            </div>
-
-            <h1 className="text-3xl font-extrabold tracking-tight leading-snug">
-              Role-Based Hospital &amp; Clinical Workspace
-            </h1>
-
-            <p className="text-sm text-emerald-50/85 leading-relaxed">
-              Sign in once to access dedicated dashboards across administration,
-              OPD consultations, nursing stations, pharmacy, pathology, imaging,
-              accounts, and front-desk reception.
-            </p>
-          </div>
         </div>
-
-        {/* Bottom Highlights */}
-        <div className="space-y-4 relative z-10 pt-8 border-t border-white/15">
-          <div className="grid grid-cols-2 gap-4 text-xs">
-            <div className="bg-white/10 rounded-[3px] p-3.5 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-cyan-200">
-                <Activity className="w-3.5 h-3.5" />
-                <span>Real-Time HMS</span>
-              </div>
-              <p className="text-[11px] text-emerald-100/85">
-                OPD, IPD, PACS &amp; Pharmacy synchronized
-              </p>
-            </div>
-
-            <div className="bg-white/10 rounded-[3px] p-3.5 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-cyan-200">
-                <Phone className="w-3.5 h-3.5" />
-                <span>Hotline 10678</span>
-              </div>
-              <p className="text-[11px] text-emerald-100/85">
-                Dhanmondi • Uttara • Mirpur Campuses
-              </p>
-            </div>
-          </div>
-
-          <p className="text-[11px] text-emerald-100/70">
-            &copy; {new Date().getFullYear()} Green Hospital of Bangladesh. All
-            rights reserved.
-          </p>
-        </div>
-      </aside>
-
-      {/* Right Column: Clean Login Form + Quick Demo Login Grid */}
-      <main className="lg:col-span-7 flex flex-col justify-center px-6 py-8 sm:px-12 bg-white lg:bg-[#f8faf9]">
-        <div className="w-full max-w-[580px] mx-auto bg-white lg:rounded-[3px] lg:border lg:border-slate-200/90 lg:shadow-xs sm:p-8 lg:p-9 space-y-6">
-          {/* Mobile Back & Mini Brand */}
-          <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-100">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#006a4e]"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Home</span>
-            </button>
-            <span className="text-xs font-extrabold text-[#006a4e]">
-              GREEN HOSPITAL
-            </span>
-          </div>
-
-          {/* Login Heading */}
-          <div>
-            <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Portal Sign In
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Sign in with your institutional account or choose a demo role
-              below.
-            </p>
-          </div>
-
-          {/* Auth Notice Banner */}
-          {authNotice && (
-            <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-[4px] text-xs text-amber-900 flex items-start gap-2.5 shadow-xs">
-              <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold text-amber-950">Access Restricted</p>
-                <p className="text-[11.5px] text-amber-800 mt-0.5">{authNotice}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Standard Sign-In Form */}
-          <form onSubmit={handleFormSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Email Address *
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-email"
-                  type="email"
-                  required
-                  placeholder="superadmin@hospital.local"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setSelectedDemoRoleId('');
-                    setFormError('');
-                  }}
-                  className="w-full h-11 bg-white border border-slate-200 rounded-[3px] pl-10 pr-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0094b6]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Password *
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="Enter password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setFormError('');
-                  }}
-                  className="w-full h-11 bg-white border border-slate-200 rounded-[3px] pl-10 pr-10 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0094b6]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between text-xs">
-              <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded-sm border-slate-300 text-[#006a4e] focus:ring-[#0094b6]"
-                />
-                <span>Remember me</span>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => setShowResetHelp((prev) => !prev)}
-                className="font-semibold text-[#0094b6] hover:underline cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </div>
-
-            {showResetHelp && (
-              <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-3 py-2">
-                Contact the Superadmin IT Desk (Ext. 101) for password reset, or
-                click any role under Quick Demo Login.
-              </p>
-            )}
-
-            {formError && (
-              <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-[3px] px-3 py-2">
-                {formError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full h-11 px-5 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-70 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>{isSubmitting ? 'Signing in...' : 'Sign In'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-
-          {/* QUICK DEMO LOGIN 3x3 Grid */}
-          <div className="pt-5 border-t border-slate-200 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">
-                Quick Demo Login
-              </span>
-              <span className="text-xs font-medium text-[#006a4e]">
-                {selectedDemoRoleId
-                  ? `Filled: ${ROLES_DATA.find((r) => r.id === selectedDemoRoleId)?.title
-                  }`
-                  : 'Click a role to auto-fill'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              {QUICK_DEMO_BUTTONS.map((btn) => {
-                const isSelected = selectedDemoRoleId === btn.roleId;
-                return (
-                  <button
-                    key={btn.roleId}
-                    type="button"
-                    onClick={() => handlePrefillDemoRole(btn.roleId)}
-                    className={`h-10 px-2.5 rounded-[3px] text-white text-xs sm:text-[13px] font-bold transition-all flex items-center justify-center truncate cursor-pointer ${btn.bgClass} ${isSelected ? 'ring-2 ring-offset-1 ring-slate-900/40' : ''
-                      }`}
-                  >
-                    {btn.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
-              <button
-                type="button"
-                onClick={() => handlePrefillDemoRole('patient')}
-                className={`font-semibold hover:underline cursor-pointer ${selectedDemoRoleId === 'patient'
-                    ? 'text-[#0094b6] underline'
-                    : 'text-[#006a4e]'
-                  }`}
-              >
-                Fill Patient Portal Credentials →
-              </button>
-              <button
-                type="button"
-                onClick={onBack}
-                className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
-              >
-                Public Website →
-              </button>
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
+      </div>
+    </PortalFormLayout>
   );
 };
 

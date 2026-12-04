@@ -13,6 +13,7 @@ import { DutyRosterDirectory } from './dutyroster/DutyRosterDirectory';
 import { BirthDeathDirectory } from './birthdeath/BirthDeathDirectory';
 import { MultiBranchDirectory } from './branch/MultiBranchDirectory';
 import { QrAttendanceDirectory } from './attendance/QrAttendanceDirectory';
+import { DoctorAccountsPanel } from './hr/DoctorAccountsPanel';
 import { HumanResourceDirectory } from './hr/HumanResourceDirectory';
 import { SuperadminOverview } from './dashboard/SuperadminOverview';
 
@@ -47,10 +48,10 @@ export const SuperadminDashboard: React.FC<SuperadminDashboardProps> = ({
         onSwitchRole={onSwitchRole}
       />
 
-      {/* Full-Width Content Wrapper */}
+      {/* Full-Width Content Wrapper matching Doctor Portal */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
-          sidebarCollapsed ? 'lg:pl-[60px]' : 'lg:pl-60'
+          sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'
         }`}
       >
         <SuperadminTopbar
@@ -66,6 +67,8 @@ export const SuperadminDashboard: React.FC<SuperadminDashboardProps> = ({
         <main className="w-full max-w-none p-2 sm:p-2.5 space-y-2 min-w-0 overflow-x-hidden flex-1">
           {currentModule === 'patient' ? (
             <PatientDirectory />
+          ) : currentModule === 'doctor-accounts' ? (
+            <DoctorAccountsPanel />
           ) : currentModule === 'appointment' ? (
             <AppointmentDirectory />
           ) : currentModule === 'opd' ? (

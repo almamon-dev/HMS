@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Interfaces\Http;
 
 use App\Http\Controllers\Controller;
+use App\Models\DemoCredential;
 use App\Models\User;
 use App\Modules\Identity\Application\Ports\UserRepositoryPort;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,19 @@ final class IdentityController extends Controller
             'module' => 'Identity',
             'status' => 'active',
             'adapter' => get_class($this->repository),
+        ]);
+    }
+
+    public function demoCredentials(): JsonResponse
+    {
+        $credentials = DemoCredential::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->get(['role', 'label', 'email', 'password']);
+
+        return new JsonResponse([
+            'success' => true,
+            'credentials' => $credentials,
         ]);
     }
 
@@ -50,10 +64,25 @@ final class IdentityController extends Controller
             ], 401);
         }
 
+        if ($user->role === 'doctor' && ($user->status === 'pending' ||
+            ($user->status === 'active' && !$user->hasVerifiedDoctorProfile()))) {
+            return response()->json([
+                'success' => false,
+                'code' => 'doctor_verification_required',
+                'message' => 'A hospital administrator must verify your doctor account before you can access the dashboard.',
+            ], 403);
+        }
+
         if (isset($user->status) && $user->status !== 'active') {
+            $message = match ($user->status) {
+                'pending' => 'Your doctor account is pending Admin verification. Please wait for approval.',
+                'rejected' => 'Your doctor account application was rejected. Please contact hospital administration.',
+                default => 'Your account is currently inactive. Please contact administration.',
+            };
+
             return new JsonResponse([
                 'success' => false,
-                'message' => 'Your account is currently inactive. Please contact administration.',
+                'message' => $message,
             ], 403);
         }
 

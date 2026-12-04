@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   Activity,
   Calendar,
@@ -19,6 +20,7 @@ import { DataTable, DataTableColumn } from '../../common/DataTable';
 type OpdTab = 'today' | 'upcoming' | 'old' | 'patient-view';
 
 export const OpdDirectory: React.FC = () => {
+  const { doctors } = usePublicDoctors();
   const [records, setRecords] = useState<SmartOpdRecord[]>(SMART_OPD_RECORDS);
   const [activeTab, setActiveTab] = useState<OpdTab>('today');
   const [selectedRecord, setSelectedRecord] = useState<SmartOpdRecord | null>(null);
@@ -28,7 +30,7 @@ export const OpdDirectory: React.FC = () => {
   // Form state for adding an OPD patient
   const [formPatientName, setFormPatientName] = useState('');
   const [formCaseId, setFormCaseId] = useState('7960');
-  const [formConsultant, setFormConsultant] = useState('Reyan Jain (9011)');
+  const [formConsultant, setFormConsultant] = useState('');
   const [formAppointmentDate, setFormAppointmentDate] = useState('20/11/2026 10:00 AM');
   const [formSymptoms, setFormSymptoms] = useState('');
   const [formIsAntenatal, setFormIsAntenatal] = useState<'Yes' | 'No'>('No');
@@ -515,12 +517,10 @@ export const OpdDirectory: React.FC = () => {
                     onChange={(e) => setFormConsultant(e.target.value)}
                     className="w-full h-7 px-2 border border-slate-300 rounded-[3px] bg-white text-[11px] focus:outline-none focus:border-[#0094b6]"
                   >
-                    <option value="Reyan Jain (9011)">Reyan Jain (9011)</option>
-                    <option value="Amit Singh (9009)">Amit Singh (9009)</option>
-                    <option value="Dr. Farhana Yasmin (9013)">Dr. Farhana Yasmin (9013)</option>
-                    <option value="Dr. Kamrul Islam (9014)">Dr. Kamrul Islam (9014)</option>
-                    <option value="Dr. Tariqul Anwar (9015)">Dr. Tariqul Anwar (9015)</option>
-                    <option value="Prof. Dr. Tanvir Ahmed (9010)">Prof. Dr. Tanvir Ahmed (9010)</option>
+                    <option value="" disabled>Select doctor</option>
+                    {doctors.map(d => (
+                      <option key={d.id} value={d.name}>{d.name} ({d.staff_id})</option>
+                    ))}
                   </select>
                 </div>
 

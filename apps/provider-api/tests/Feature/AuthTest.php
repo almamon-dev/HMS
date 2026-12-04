@@ -19,6 +19,7 @@ class AuthTest extends TestCase
 
         // Seed demo users
         $this->seed();
+        $this->seed(\Database\Seeders\DoctorSeeder::class);
     }
 
     public function test_user_can_login_with_valid_credentials(): void

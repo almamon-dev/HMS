@@ -2,35 +2,66 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Pencil,
   Plus,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
-import { DOCTOR_SCHEDULES, DoctorScheduleSlot } from '../../data/doctorPortalData';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  DoctorScheduleRecord,
+  createDoctorSchedule,
+  deleteDoctorSchedule,
+  fetchDoctorSchedules,
+  updateDoctorSchedule,
+} from '../../services/doctorApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
+import { Input } from '../common/Input';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 
 export const DoctorScheduleView: React.FC = () => {
-  const [schedules, setSchedules] = useState<DoctorScheduleSlot[]>(DOCTOR_SCHEDULES);
+  const [schedules, setSchedules] = useState<DoctorScheduleRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
-  // New Slot Form
+  // Slot Form
   const [day, setDay] = useState('Monday');
-  const [branch, setBranch] = useState('Dhanmondi Main Wing');
+  const [branch, setBranch] = useState('Dhanmondi Main');
   const [room, setRoom] = useState('Room 302, Level 3');
-  const [session, setSession] = useState<DoctorScheduleSlot['session']>('Evening Chamber');
+  const [session, setSession] = useState('Evening Chamber');
   const [timeRange, setTimeRange] = useState('05:00 PM - 09:00 PM');
+  const [slotDuration, setSlotDuration] = useState('10');
   const [maxPatients, setMaxPatients] = useState('20');
+
+  const loadSchedules = () => {
+    setLoading(true);
+    fetchDoctorSchedules()
+      .then((rows) => {
+        setSchedules(rows);
+        setErrorMsg('');
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Could not load chamber schedules.');
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadSchedules();
+  }, []);
 
   // 4 Superadmin-Styled KPI Cards
   const stats = useMemo(() => {
     const totalSlots = schedules.length;
     const activeSlots = schedules.filter((s) => s.status === 'Active').length;
-    const totalCapacity = schedules.reduce((acc, s) => acc + s.maxPatients, 0);
-    const totalBooked = schedules.reduce((acc, s) => acc + s.bookedCount, 0);
+    const totalCapacity = schedules.reduce((acc, s) => acc + s.max_patients, 0);
+    const totalBooked = schedules.reduce((acc, s) => acc + (s.booked_count ?? 0), 0);
     return { totalSlots, activeSlots, totalCapacity, totalBooked };
   }, [schedules]);
 
@@ -41,47 +72,93 @@ export const DoctorScheduleView: React.FC = () => {
     });
   }, [schedules, statusFilter]);
 
-  const handleToggleStatus = (id: string) => {
-    setSchedules((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          const nextStatus: DoctorScheduleSlot['status'] =
-            s.status === 'Active' ? 'On Leave' : 'Active';
-          return { ...s, status: nextStatus };
-        }
-        return s;
-      })
-    );
+  const handleToggleStatus = async (slot: DoctorScheduleRecord) => {
+    const nextStatus = slot.status === 'Active' ? 'On Leave' : 'Active';
+    try {
+      const updated = await updateDoctorSchedule(slot.id, { status: nextStatus });
+      setSchedules((prev) =>
+        prev.map((s) => (s.id === slot.id ? { ...s, ...updated } : s)),
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update schedule status.');
+    }
   };
 
-  const handleCreateSlot = (e: React.FormEvent) => {
+  const handleDeleteSlot = async (id: number) => {
+    try {
+      await deleteDoctorSchedule(id);
+      setSchedules((prev) => prev.filter((s) => s.id !== id));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete schedule slot.');
+    }
+  };
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setDay('Monday');
+    setBranch('Dhanmondi Main');
+    setRoom('Room 302, Level 3');
+    setSession('Evening Chamber');
+    setTimeRange('05:00 PM - 09:00 PM');
+    setSlotDuration('10');
+    setMaxPatients('20');
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (slot: DoctorScheduleRecord) => {
+    setEditingId(slot.id);
+    setDay(slot.day_of_week);
+    setBranch(slot.branch);
+    setRoom(slot.room || '');
+    setSession(slot.session);
+    setTimeRange(slot.time_range);
+    setSlotDuration(String(slot.slot_duration_minutes || 10));
+    setMaxPatients(String(slot.max_patients || 20));
+    setShowAddModal(true);
+  };
+
+  const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newSlot: DoctorScheduleSlot = {
-      id: `sch-${Date.now()}`,
-      day,
+    if (saving) return;
+    setSaving(true);
+    setErrorMsg('');
+    const payload = {
+      day_of_week: day,
+      session,
       branch,
       room,
-      session,
-      timeRange,
-      slotDuration: '15 mins',
-      maxPatients: Number(maxPatients) || 20,
-      bookedCount: 0,
-      status: 'Active',
+      time_range: timeRange,
+      slot_duration_minutes: Number(slotDuration) || 10,
+      max_patients: Number(maxPatients) || 20,
     };
-
-    setSchedules([...schedules, newSlot]);
-    setShowAddModal(false);
+    try {
+      if (editingId !== null) {
+        const updated = await updateDoctorSchedule(editingId, payload);
+        setSchedules((prev) =>
+          prev.map((s) => (s.id === editingId ? { ...s, ...updated } : s)),
+        );
+      } else {
+        const created = await createDoctorSchedule(payload);
+        setSchedules((prev) => [...prev, created]);
+      }
+      setShowAddModal(false);
+      setEditingId(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save schedule slot.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const columns: DataTableColumn<DoctorScheduleSlot>[] = [
+  const columns: DataTableColumn<DoctorScheduleRecord>[] = [
     {
       key: 'day',
       header: 'Day & Session',
       sortable: true,
-      sortValue: (r) => r.day,
+      sortValue: (r) => r.day_of_week,
       render: (r) => (
         <div>
-          <div className="font-extrabold text-slate-900 leading-tight">{r.day}</div>
+          <div className="font-extrabold text-slate-900 leading-tight">{r.day_of_week}</div>
           <div className="text-[11px] font-semibold text-[#006a4e]">{r.session}</div>
         </div>
       ),
@@ -102,7 +179,7 @@ export const DoctorScheduleView: React.FC = () => {
       header: 'Chamber Room',
       render: (r) => (
         <span className="text-slate-600 whitespace-nowrap">
-          {r.room}
+          {r.room || '—'}
         </span>
       ),
     },
@@ -110,11 +187,16 @@ export const DoctorScheduleView: React.FC = () => {
       key: 'timeRange',
       header: 'Duty Hours',
       sortable: true,
-      sortValue: (r) => r.timeRange,
+      sortValue: (r) => r.time_range,
       render: (r) => (
-        <span className="font-bold text-slate-800 whitespace-nowrap">
-          {r.timeRange}
-        </span>
+        <div>
+          <div className="font-bold text-slate-800 whitespace-nowrap">{r.time_range}</div>
+          {r.generated_slots && r.generated_slots.length > 0 && (
+            <div className="text-[10px] text-slate-500">
+              {r.generated_slots.length} booking slots
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -122,7 +204,7 @@ export const DoctorScheduleView: React.FC = () => {
       header: 'Slot Duration',
       render: (r) => (
         <span className="text-slate-500 whitespace-nowrap">
-          {r.slotDuration}
+          {r.slot_duration_minutes} mins
         </span>
       ),
     },
@@ -130,11 +212,11 @@ export const DoctorScheduleView: React.FC = () => {
       key: 'bookedCount',
       header: 'Patient Load / Capacity',
       sortable: true,
-      sortValue: (r) => r.bookedCount,
+      sortValue: (r) => r.booked_count ?? 0,
       render: (r) => (
         <div className="whitespace-nowrap">
-          <span className="font-extrabold text-slate-900">{r.bookedCount}</span>
-          <span className="text-slate-400"> / {r.maxPatients} patients</span>
+          <span className="font-extrabold text-slate-900">{r.booked_count ?? 0}</span>
+          <span className="text-slate-400"> / {r.max_patients} patients</span>
         </div>
       ),
     },
@@ -147,9 +229,7 @@ export const DoctorScheduleView: React.FC = () => {
         <span
           className={`px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${r.status === 'Active'
             ? 'bg-emerald-100 text-emerald-800'
-            : r.status === 'Full'
-              ? 'bg-amber-100 text-amber-800'
-              : 'bg-rose-100 text-rose-800'
+            : 'bg-rose-100 text-rose-800'
             }`}
         >
           {r.status}
@@ -161,16 +241,32 @@ export const DoctorScheduleView: React.FC = () => {
       header: 'Action',
       align: 'right',
       render: (r) => (
-        <div className="flex items-center justify-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
-            onClick={() => handleToggleStatus(r.id)}
+            onClick={() => openEditModal(r)}
+            title="Edit slot & duration"
+            className="p-1 rounded text-slate-500 hover:text-[#006a4e] hover:bg-emerald-50 transition-colors cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleStatus(r)}
             className={`px-2.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${r.status === 'Active'
               ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
               : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
               }`}
           >
             {r.status === 'Active' ? 'Mark Leave' : 'Mark Active'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteSlot(r.id)}
+            title="Delete slot"
+            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       ),
@@ -194,7 +290,7 @@ export const DoctorScheduleView: React.FC = () => {
   const toolbarActions = (
     <button
       type="button"
-      onClick={() => setShowAddModal(true)}
+      onClick={openCreateModal}
       className="h-8 px-3 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-xs"
     >
       <Plus className="w-3.5 h-3.5" />
@@ -240,30 +336,35 @@ export const DoctorScheduleView: React.FC = () => {
       </SummaryCardGrid>
 
       {/* Appointment-Styled Enterprise DataTable */}
-      <DataTable<DoctorScheduleSlot>
+      {errorMsg && (
+        <div className="px-3 py-2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+          {errorMsg}
+        </div>
+      )}
+      <DataTable<DoctorScheduleRecord>
         data={filteredSchedules}
         columns={columns}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => String(item.id)}
         searchPlaceholder="Search by day, branch, session or room..."
         searchFilter={(item, query) =>
-          item.day.toLowerCase().includes(query.toLowerCase()) ||
+          item.day_of_week.toLowerCase().includes(query.toLowerCase()) ||
           item.branch.toLowerCase().includes(query.toLowerCase()) ||
           item.session.toLowerCase().includes(query.toLowerCase()) ||
-          item.room.toLowerCase().includes(query.toLowerCase())
+          (item.room ?? '').toLowerCase().includes(query.toLowerCase())
         }
         filters={toolbarFilters}
         actionButton={toolbarActions}
-        emptyMessage="No timetable slots found for the selected filter."
+        emptyMessage={loading ? 'Loading chamber schedules...' : 'No timetable slots found. Click "Add Chamber Slot" to define your schedule.'}
         showSerial={true}
       />
 
       {/* Add Slot Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in duration-150">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-visible animate-in fade-in duration-150">
+            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 rounded-t-xl flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
-                Add Doctor Chamber Timetable Slot
+                {editingId !== null ? 'Edit Doctor Chamber Slot' : 'Add Doctor Chamber Timetable Slot'}
               </h3>
               <button
                 type="button"
@@ -276,92 +377,91 @@ export const DoctorScheduleView: React.FC = () => {
 
             <form onSubmit={handleCreateSlot} className="p-5 space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Day of Week
-                  </label>
-                  <select
-                    value={day}
-                    onChange={(e) => setDay(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs bg-white focus:outline-none focus:border-[#006a4e]"
-                  >
-                    <option value="Saturday">Saturday</option>
-                    <option value="Sunday">Sunday</option>
-                    <option value="Monday">Monday</option>
-                    <option value="Tuesday">Tuesday</option>
-                    <option value="Wednesday">Wednesday</option>
-                    <option value="Thursday">Thursday</option>
-                    <option value="Friday">Friday</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Chamber Session
-                  </label>
-                  <select
-                    value={session}
-                    onChange={(e) => setSession(e.target.value as any)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs bg-white focus:outline-none focus:border-[#006a4e]"
-                  >
-                    <option value="Morning OPD">Morning OPD</option>
-                    <option value="Evening Chamber">Evening Chamber</option>
-                    <option value="IPD Rounds">IPD Rounds</option>
-                  </select>
-                </div>
+                <DropdownSelect
+                  label="Day of Week"
+                  width="w-full"
+                  size="lg"
+                  value={day}
+                  onChange={setDay}
+                  options={[
+                    'Saturday',
+                    'Sunday',
+                    'Monday',
+                    'Tuesday',
+                    'Wednesday',
+                    'Thursday',
+                    'Friday',
+                  ]}
+                />
+                <DropdownSelect
+                  label="Chamber Session"
+                  width="w-full"
+                  size="lg"
+                  value={session}
+                  onChange={setSession}
+                  options={[
+                    'Morning Chamber',
+                    'Afternoon OPD',
+                    'Evening Chamber',
+                    'Teleconsultation',
+                  ]}
+                />
               </div>
 
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Hospital Branch Campus
-                </label>
-                <select
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs bg-white focus:outline-none focus:border-[#006a4e]"
-                >
-                  <option value="Dhanmondi Main Wing">Dhanmondi Main Wing</option>
-                  <option value="Uttara Branch Campus">Uttara Branch Campus</option>
-                  <option value="Mirpur Wing">Mirpur Wing</option>
-                </select>
+              <DropdownSelect
+                label="Hospital Branch Campus"
+                width="w-full"
+                size="lg"
+                value={branch}
+                onChange={setBranch}
+                options={[
+                  'Dhanmondi Main',
+                  'Uttara Branch',
+                  'Mirpur Branch',
+                ]}
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="Chamber Room No."
+                  type="text"
+                  value={room}
+                  onChange={(e) => setRoom(e.target.value)}
+                  placeholder="Room 302, Level 3"
+                />
+                <Input
+                  label="Max Patient Quota"
+                  type="number"
+                  min={1}
+                  value={maxPatients}
+                  onChange={(e) => setMaxPatients(e.target.value)}
+                  placeholder="20"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Chamber Room No.
-                  </label>
-                  <input
-                    type="text"
-                    value={room}
-                    onChange={(e) => setRoom(e.target.value)}
-                    placeholder="Room 302, Level 3"
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-md text-xs focus:outline-none focus:border-[#006a4e]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    Max Patient Quota
-                  </label>
-                  <input
-                    type="number"
-                    value={maxPatients}
-                    onChange={(e) => setMaxPatients(e.target.value)}
-                    placeholder="20"
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-md text-xs focus:outline-none focus:border-[#006a4e]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Time Range
-                </label>
-                <input
+                <Input
+                  label="Time Range *"
                   type="text"
+                  required
                   value={timeRange}
                   onChange={(e) => setTimeRange(e.target.value)}
                   placeholder="05:00 PM - 09:00 PM"
-                  className="w-full px-3 py-1.5 border border-slate-200 rounded-md text-xs focus:outline-none focus:border-[#006a4e]"
+                />
+                <DropdownSelect
+                  label="Slot Duration"
+                  width="w-full"
+                  size="lg"
+                  value={slotDuration}
+                  onChange={setSlotDuration}
+                  options={[
+                    { label: '10 mins (Default)', value: '10' },
+                    { label: '15 mins', value: '15' },
+                    { label: '20 mins', value: '20' },
+                    { label: '30 mins', value: '30' },
+                    { label: '45 mins', value: '45' },
+                    { label: '60 mins', value: '60' },
+                  ]}
                 />
               </div>
 
@@ -375,9 +475,10 @@ export const DoctorScheduleView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-md bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-bold cursor-pointer shadow-xs"
+                  disabled={saving}
+                  className="px-4 py-1.5 rounded-md bg-[#006a4e] hover:bg-[#00553e] disabled:opacity-60 text-white text-xs font-bold cursor-pointer shadow-xs"
                 >
-                  Save Schedule Slot
+                  {saving ? 'Saving...' : 'Save Schedule Slot'}
                 </button>
               </div>
             </form>

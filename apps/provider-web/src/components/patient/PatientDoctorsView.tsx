@@ -8,9 +8,8 @@ import {
   X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import {
-  MY_DOCTORS_LIST,
-} from '../../data/patientPortalData';
+import { usePublicDoctors } from '../../hooks/usePublicDoctors';
+import { fetchPatientAppointments } from '../../services/appointmentApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
@@ -30,79 +29,6 @@ interface SpecialistDirectoryItem {
   telehealth: boolean;
 }
 
-const ALL_SPECIALISTS: SpecialistDirectoryItem[] = [
-  {
-    id: 'doc-tanvir',
-    name: 'Prof. Dr. Tanvir Ahmed',
-    title: 'Senior Consultant & Professor',
-    department: 'Cardiology & Interventional',
-    room: 'Room 302, Level 3',
-    branch: 'Dhanmondi Main Wing',
-    days: 'Sat, Mon, Wed, Thu',
-    timeSlot: '04:00 PM - 09:00 PM',
-    fee: 50.0,
-    phone: '+880 1712-345678',
-    email: 'tanvir.cardio@greenhospital.org',
-    telehealth: true,
-  },
-  {
-    id: 'doc-farhana',
-    name: 'Dr. Farhana Yasmin',
-    title: 'Associate Professor & Diabetologist',
-    department: 'Endocrinology & Diabetology',
-    room: 'Room 205, Level 2',
-    branch: 'Dhanmondi Main Wing',
-    days: 'Sun, Tue, Thu',
-    timeSlot: '05:00 PM - 09:30 PM',
-    fee: 35.0,
-    phone: '+880 1715-998877',
-    email: 'farhana.diab@greenhospital.org',
-    telehealth: true,
-  },
-  {
-    id: 'doc-mahmud',
-    name: 'Dr. Mahmudul Hasan',
-    title: 'Consultant Physician',
-    department: 'Internal Medicine',
-    room: 'Room 308, Level 3',
-    branch: 'Dhanmondi Main Wing',
-    days: 'Daily except Friday',
-    timeSlot: '10:00 AM - 02:00 PM',
-    fee: 40.0,
-    phone: '+880 1819-556677',
-    email: 'mahmud.med@greenhospital.org',
-    telehealth: false,
-  },
-  {
-    id: 'doc-sadia',
-    name: 'Dr. Sadia Afrin',
-    title: 'Assistant Professor & Neurologist',
-    department: 'Neurology & Stroke Center',
-    room: 'Room 410, Level 4',
-    branch: 'Dhanmondi Main Wing',
-    days: 'Mon, Wed, Fri',
-    timeSlot: '03:00 PM - 07:00 PM',
-    fee: 45.0,
-    phone: '+880 1720-112233',
-    email: 'sadia.neuro@greenhospital.org',
-    telehealth: true,
-  },
-  {
-    id: 'doc-khalid',
-    name: 'Prof. Dr. Khalid Bin Salam',
-    title: 'Chief of Orthopedic Surgery',
-    department: 'Orthopedic & Joint Replacement',
-    room: 'Room 501, Level 5',
-    branch: 'Uttara Satellite Wing',
-    days: 'Sat, Sun, Tue',
-    timeSlot: '04:00 PM - 08:00 PM',
-    fee: 55.0,
-    phone: '+880 1733-445566',
-    email: 'khalid.ortho@greenhospital.org',
-    telehealth: false,
-  },
-];
-
 interface PatientDoctorsViewProps {
   mode?: 'find' | 'my';
   onBookDoctor?: (doctorName: string) => void;
@@ -115,17 +41,26 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [selectedSpecialist, setSelectedSpecialist] = useState<SpecialistDirectoryItem | null>(null);
 
-  const displayList = useMemo(() => {
-    let list = ALL_SPECIALISTS;
-    if (mode === 'my') {
-      const myDoctorNames = MY_DOCTORS_LIST.map((d) => d.name);
-      list = list.filter((d) => myDoctorNames.includes(d.name));
-    }
-    if (departmentFilter !== 'All') {
-      list = list.filter((d) => d.department.includes(departmentFilter));
-    }
-    return list;
-  }, [mode, departmentFilter]);
+  const { doctors, error } = usePublicDoctors();
+  const [myAppointments, setMyAppointments] = useState<{ doctor_name: string; doctor_staff_id?: string | null }[]>([]);
+  React.useEffect(() => {
+    if (mode !== 'my') return;
+    let active = true;
+    fetchPatientAppointments().then(result => {
+      if (active) setMyAppointments(result.appointments);
+    }).catch(() => { if (active) setMyAppointments([]); });
+    return () => { active = false; };
+  }, [mode]);
+
+  const specialists = useMemo(() => doctors.filter(d => mode !== 'my' || myAppointments.some(a =>
+    a.doctor_staff_id ? a.doctor_staff_id === d.staff_id : a.doctor_name === d.name
+  )).map(d => ({
+    id: String(d.id), name: d.name, title: d.title, department: d.department, room: d.chamber_room,
+    branch: (d.branches ?? []).join(', '), days: (d.days ?? []).join(', '), timeSlot: '—',
+    fee: d.opd_fee, phone: d.phone ?? '', email: d.email ?? '', telehealth: d.video_fee > 0,
+  })), [doctors, mode, myAppointments]);
+  const departments = [...new Set(specialists.map(d => d.department))];
+  const displayList = specialists.filter(d => departmentFilter === 'All' || d.department === departmentFilter);
 
   const columns: DataTableColumn<SpecialistDirectoryItem>[] = [
     {
@@ -186,7 +121,7 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
       sortValue: (r) => r.fee,
       render: (r) => (
         <span className="font-bold text-slate-900 text-xs">
-          ${r.fee.toFixed(2)}
+          ৳{r.fee.toFixed(2)}
         </span>
       ),
     },
@@ -223,14 +158,14 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
           title={mode === 'my' ? 'Primary Care Team' : 'Hospital Specialists'}
           icon={Stethoscope}
           iconColor="text-[#006a4e]"
-          value={mode === 'my' ? '3 Doctors' : '38+ Consultants'}
+          value={`${specialists.length} Doctors`}
           subtitle={mode === 'my' ? 'Managing regular health' : 'All clinical faculties'}
         />
         <SummaryCard
           title="Clinical Specialties"
           icon={Stethoscope}
           iconColor="text-cyan-600"
-          value="16 Centers"
+          value={departments.length.toString()}
           valueColor="text-cyan-700"
           subtitle="Super-specialized OPDs"
         />
@@ -238,7 +173,7 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
           title="Telehealth Video OPD"
           icon={Video}
           iconColor="text-emerald-600"
-          value="24 Online Doctors"
+          value={String(specialists.filter(d => d.telehealth).length)}
           valueColor="text-emerald-700"
           subtitle="Instant virtual consultations"
         />
@@ -252,6 +187,7 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
         />
       </SummaryCardGrid>
 
+      {error && <p role="alert">{error}</p>}
       {/* Main Table Card */}
       <div className="bg-white border border-slate-300 rounded-[3px] shadow-xs">
         <div className="p-2 sm:p-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -260,11 +196,7 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
             <DropdownSelect
               options={[
                 { value: 'All', label: 'All Departments' },
-                { value: 'Cardiology', label: 'Cardiology' },
-                { value: 'Endocrinology', label: 'Endocrinology' },
-                { value: 'Internal Medicine', label: 'Internal Medicine' },
-                { value: 'Neurology', label: 'Neurology' },
-                { value: 'Orthopedic', label: 'Orthopedic Surgery' },
+                ...departments.map(value => ({ value, label: value })),
               ]}
               value={departmentFilter}
               onChange={setDepartmentFilter}
@@ -325,7 +257,7 @@ export const PatientDoctorsView: React.FC<PatientDoctorsViewProps> = ({
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">Consultation Fee:</span>
-                <span className="font-extrabold text-[#006a4e]">${selectedSpecialist.fee.toFixed(2)} USD</span>
+                <span className="font-extrabold text-[#006a4e]">৳{selectedSpecialist.fee.toFixed(2)}</span>
               </div>
             </div>
 

@@ -19,10 +19,11 @@ export interface DropdownSelectProps {
   placeholder?: string;
   className?: string;
   width?: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   disabled?: boolean;
   variant?: 'custom' | 'native';
   native?: boolean;
+  required?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
   disabled = false,
   variant = 'custom',
   native = false,
+  required = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -67,8 +69,9 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
     return () => window.removeEventListener('click', handleOutside);
   }, [isOpen]);
 
-  const heightClass = size === 'sm' ? 'h-8' : 'h-9';
-  const textClass = 'text-xs';
+  const heightClass = size === 'sm' ? 'h-8' : size === 'lg' ? 'h-11' : 'h-9';
+  const textClass = size === 'lg' ? 'text-sm' : 'text-xs';
+  const labelClass = size === 'lg' ? 'block text-xs font-semibold text-slate-700 mb-1.5' : 'block text-[11px] font-semibold text-slate-700 mb-1';
   const isFullWidth = width.includes('w-full') || className.includes('w-full');
 
   // NATIVE SUPERADMIN SELECT MODE (Identical to PatientDirectory / Superadmin modals)
@@ -76,12 +79,13 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
     return (
       <div className={`relative ${isFullWidth ? 'block w-full' : 'inline-block'} ${width} ${className}`}>
         {label && (
-          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+          <label className={labelClass}>
             {label}
           </label>
         )}
         <div className="relative">
           <select
+            required={required}
             name={name}
             disabled={disabled}
             aria-label={ariaLabel || label || placeholder}
@@ -112,7 +116,7 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
   return (
     <div className={`relative ${isFullWidth ? 'block w-full' : 'inline-block'} ${width} ${className}`} ref={containerRef}>
       {label && (
-        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+        <label className={labelClass}>
           {label}
         </label>
       )}
@@ -127,7 +131,7 @@ export const DropdownSelect: React.FC<DropdownSelectProps> = ({
           e.stopPropagation();
           if (!disabled) setIsOpen((prev) => !prev);
         }}
-        className={`w-full ${heightClass} ${textClass} pl-2.5 pr-7 rounded-[3px] border border-slate-300 bg-white font-medium text-slate-800 hover:border-slate-400 text-left flex items-center justify-between transition-colors cursor-pointer focus:outline-hidden focus:border-[#006a4e] focus:ring-1 focus:ring-[#006a4e]/20 ${
+        className={`relative w-full ${heightClass} ${textClass} pl-2.5 pr-7 rounded-[3px] border border-slate-300 bg-white font-medium text-slate-800 hover:border-slate-400 text-left flex items-center justify-between transition-colors cursor-pointer focus:outline-hidden focus:border-[#006a4e] focus:ring-1 focus:ring-[#006a4e]/20 ${
           disabled ? 'opacity-50 cursor-not-allowed bg-slate-50' : ''
         } ${isOpen ? 'border-[#006a4e] ring-1 ring-[#006a4e]/20' : ''}`}
       >

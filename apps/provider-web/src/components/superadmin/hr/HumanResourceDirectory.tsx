@@ -286,13 +286,12 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
         const isAudit = r.roleSlug === 'auditor';
         return (
           <span
-            className={`px-2 py-0.5 rounded-[2px] text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap ${
-              isMgr
+            className={`px-2 py-0.5 rounded-[2px] text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap ${isMgr
                 ? 'bg-emerald-50 text-[#006a4e] border border-emerald-200'
                 : isAudit
-                ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                : 'bg-slate-100 text-slate-700 border border-slate-200'
-            }`}
+                  ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
           >
             <Shield className="w-3 h-3 text-[#006a4e]" />
             <span>{r.roleName}</span>
@@ -319,16 +318,14 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
       sortValue: (r) => r.status,
       render: (r) => (
         <span
-          className={`px-2 py-0.5 rounded-[2px] text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap ${
-            r.status === 'active'
+          className={`px-2 py-0.5 rounded-[2px] text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap ${r.status === 'active'
               ? 'bg-[#edf6f2] text-[#006a4e] border border-[#006a4e]/20'
               : 'bg-slate-100 text-slate-500 border border-slate-200'
-          }`}
+            }`}
         >
           <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              r.status === 'active' ? 'bg-[#006a4e]' : 'bg-slate-400'
-            }`}
+            className={`w-1.5 h-1.5 rounded-full ${r.status === 'active' ? 'bg-[#006a4e]' : 'bg-slate-400'
+              }`}
           />
           <span className="capitalize">{r.status}</span>
         </span>
@@ -358,9 +355,8 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
 
             {activeActionId === r.id && (
               <div
-                className={`absolute right-0 ${
-                  isNearBottom ? 'bottom-full mb-1' : 'top-full mt-1'
-                } w-44 bg-white border border-slate-200 rounded-[3px] shadow-lg py-1 z-40 text-left divide-y divide-slate-100 font-['Plus_Jakarta_Sans',sans-serif]`}
+                className={`absolute right-0 ${isNearBottom ? 'bottom-full mb-1' : 'top-full mt-1'
+                  } w-44 bg-white border border-slate-200 rounded-[3px] shadow-lg py-1 z-40 text-left divide-y divide-slate-100 font-['Plus_Jakarta_Sans',sans-serif]`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="py-0.5">
@@ -408,11 +404,10 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                       handleToggleStaffStatus(r.id);
                       setActiveActionId(null);
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-2 cursor-pointer transition-colors ${
-                      r.status === 'active'
+                    className={`w-full text-left px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-2 cursor-pointer transition-colors ${r.status === 'active'
                         ? 'text-rose-600 hover:bg-rose-50'
                         : 'text-emerald-700 hover:bg-emerald-50'
-                    }`}
+                      }`}
                   >
                     {r.status === 'active' ? (
                       <>
@@ -617,6 +612,32 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
         </div>
       </div>
 
+      {/* Quick Sub-Tab Switcher */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-[3px] border border-slate-200/80">
+        {(
+          [
+            { id: 'staff-directory', label: 'Staff Directory' },
+            { id: 'role-matrix', label: 'Role Matrix' },
+            { id: 'branch-allocations', label: 'Branch Allocations' },
+            { id: 'audit-logs', label: 'Audit Logs' },
+          ] as { id: HRTab; label: string }[]
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => handleTabClick(tab.id)}
+            className={`px-3 py-1.5 rounded-[3px] text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-[#0c2e4b] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+
       {/* ========================================================================= */}
       {/* TAB 1: STAFF DIRECTORY                                                    */}
       {/* ========================================================================= */}
@@ -650,11 +671,10 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                           {selectedStaff.employeeId}
                         </span>
                         <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                            selectedStaff.status === 'active'
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded ${selectedStaff.status === 'active'
                               ? 'bg-emerald-50 text-[#006a4e] border border-emerald-200'
                               : 'bg-slate-100 text-slate-600 border border-slate-300'
-                          }`}
+                            }`}
                         >
                           {selectedStaff.status.toUpperCase()}
                         </span>
@@ -760,11 +780,10 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                           return (
                             <span
                               key={mod.module}
-                              className={`px-2 py-1 rounded text-[11px] font-medium border ${
-                                hasAny
+                              className={`px-2 py-1 rounded text-[11px] font-medium border ${hasAny
                                   ? 'bg-emerald-50 text-[#006a4e] border-emerald-200'
                                   : 'bg-slate-100 text-slate-400 border-slate-200'
-                              }`}
+                                }`}
                             >
                               {mod.title} ({permsInMod.length}/{totalInMod})
                             </span>
@@ -781,11 +800,10 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleStaffStatus(selectedStaff.id)}
-                      className={`h-8 px-3 rounded-[3px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
-                        selectedStaff.status === 'active'
+                      className={`h-8 px-3 rounded-[3px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${selectedStaff.status === 'active'
                           ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
                           : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      }`}
+                        }`}
                     >
                       {selectedStaff.status === 'active' ? (
                         <>
@@ -896,11 +914,10 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                     <div
                       key={role.id}
                       onClick={() => setSelectedRoleSlug(role.slug)}
-                      className={`p-2.5 rounded-[3px] border cursor-pointer transition-all ${
-                        isSelected
+                      className={`p-2.5 rounded-[3px] border cursor-pointer transition-all ${isSelected
                           ? 'border-[#006a4e] bg-emerald-50/40 shadow-2xs ring-1 ring-[#006a4e]/20'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-800">{role.name}</span>
@@ -1006,9 +1023,8 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                           return (
                             <label
                               key={perm.id}
-                              className={`flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50 transition-colors ${
-                                isChecked ? 'bg-emerald-50/20' : ''
-                              }`}
+                              className={`flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50 transition-colors ${isChecked ? 'bg-emerald-50/20' : ''
+                                }`}
                             >
                               <input
                                 type="checkbox"
@@ -1095,7 +1111,7 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                       }}
                       className="text-xs font-semibold text-[#006a4e] hover:underline cursor-pointer"
                     >
-                      View Staff ({primaryStaff.length + crossStaff.length}) →
+                      View Staff ({primaryStaff.length + crossStaff.length})
                     </button>
                   </div>
                 </div>
@@ -1250,19 +1266,19 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                     prev.map((s) =>
                       s.id === editingStaff.id
                         ? {
-                            ...s,
-                            fullName,
-                            email,
-                            phone,
-                            employeeId,
-                            roleSlug: role.slug,
-                            roleName: role.name,
-                            primaryBranchId: primaryBranch.id,
-                            primaryBranchName: primaryBranch.name,
-                            qualification,
-                            licenseNumber,
-                            status,
-                          }
+                          ...s,
+                          fullName,
+                          email,
+                          phone,
+                          employeeId,
+                          roleSlug: role.slug,
+                          roleName: role.name,
+                          primaryBranchId: primaryBranch.id,
+                          primaryBranchName: primaryBranch.name,
+                          qualification,
+                          licenseNumber,
+                          status,
+                        }
                         : s
                     )
                   );
@@ -1359,7 +1375,7 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                     name="roleSlug"
                     options={rolesList.map((r) => ({ label: r.name, value: r.slug }))}
                     value={editingStaff?.roleSlug || 'pharmacist'}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     width="w-full"
                   />
                 </div>
@@ -1374,7 +1390,7 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                       value: b.id,
                     }))}
                     value={editingStaff?.primaryBranchId || PHARMACY_BRANCHES[1].id}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     width="w-full"
                   />
                 </div>
@@ -1414,7 +1430,7 @@ export const HumanResourceDirectory: React.FC<HumanResourceDirectoryProps> = ({
                     { label: 'Inactive / On Leave', value: 'inactive' },
                   ]}
                   value={editingStaff?.status || 'active'}
-                  onChange={() => {}}
+                  onChange={() => { }}
                   width="w-full"
                 />
               </div>

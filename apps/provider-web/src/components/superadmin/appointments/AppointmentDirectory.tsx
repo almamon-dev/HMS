@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   AlertCircle,
   CalendarCheck2,
@@ -28,19 +29,63 @@ import {
 } from '../../../data/superadminAppointmentsData';
 import { DataTable, DataTableColumn } from '../../common/DataTable';
 import { DropdownSelect } from '../../common/DropdownSelect';
+import {
+  AppointmentRecord,
+  createAuthenticatedAppointment,
+  deleteAppointment,
+  fetchAppointments,
+  updateAppointmentStatus,
+} from '../../../services/appointmentApi';
 
-const DOCTOR_OPTIONS = [
-  { name: 'Reyan Jain', staffId: '9011', fee: 147.60 },
-  { name: 'Dr. Mahmudul Hasan', staffId: '9012', fee: 150.00 },
-  { name: 'Dr. Farhana Yasmin', staffId: '9013', fee: 120.00 },
-  { name: 'Dr. Kamrul Islam', staffId: '9014', fee: 120.00 },
-  { name: 'Dr. Tariqul Anwar', staffId: '9015', fee: 100.00 },
-  { name: 'Dr. Nafisa Chowdhury', staffId: '9016', fee: 150.00 },
-  { name: 'Dr. Sabrina Karim', staffId: '9017', fee: 100.00 },
-  { name: 'Dr. Rubina Parvin', staffId: '9018', fee: 120.00 },
-  { name: 'Dr. Sajjad Hossain', staffId: '9019', fee: 100.00 },
-  { name: 'Dr. Zakir Hossain', staffId: '9020', fee: 150.00 },
-];
+function mapApiToSmartRecord(item: AppointmentRecord): SmartAppointmentRecord {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const tab: AppointmentTab =
+    item.appointment_date === todayStr
+      ? 'today'
+      : item.appointment_date > todayStr
+        ? 'upcoming'
+        : 'old';
+
+  const normalizedStatus: SmartAppointmentStatus =
+    item.status === 'Cancelled' || item.status === 'Cancel'
+      ? 'Cancel'
+      : item.status === 'Pending'
+        ? 'Pending'
+        : 'Approved';
+
+  const priorityVal = (['Normal', 'Urgent', 'Very Urgent', 'Low'].includes(item.priority)
+    ? item.priority
+    : 'Normal') as SmartAppointmentPriority;
+
+  const sourceVal = (['Online', 'Offline'].includes(item.source)
+    ? item.source
+    : 'Offline') as SmartAppointmentSource;
+
+  return {
+    id: String(item.id),
+    patientName: `${item.patient_name} (${item.token_serial})`,
+    patientRawName: item.patient_name,
+    patientId: item.patient_uhid || String(item.id),
+    appointmentNo: item.ticket_no,
+    date: `${item.appointment_date} ${item.slot_time}`,
+    phone: item.phone,
+    gender: item.gender === 'Male' ? 'Male' : 'Female',
+    doctor: item.doctor_name,
+    doctorRawName: item.doctor_name,
+    doctorStaffId: item.doctor_staff_id || item.doctor_name,
+    source: sourceVal,
+    priority: priorityVal,
+    liveConsultant: item.visit_type === 'Video Teleconsult' ? 'Yes' : 'No',
+    alternateAddress: item.chamber_room || item.branch_name || '',
+    fees: Number(item.fee_amount || 0),
+    status: normalizedStatus,
+    discountPercent: 0,
+    discountAmount: 0,
+    paid: item.payment_status === 'Paid' ? Number(item.fee_amount || 0) : 0,
+    tab,
+    createdBy: item.source === 'Online' ? 'Online Portal' : 'Hospital Desk',
+  };
+}
 
 const STATUS_BADGE_MAP: Record<SmartAppointmentStatus, string> = {
   Approved: 'bg-[#edf6f2] text-[#006a4e] border-[#006a4e]/20',
@@ -56,6 +101,8 @@ const PRIORITY_BADGE_MAP: Record<SmartAppointmentPriority, string> = {
 };
 
 export const AppointmentDirectory: React.FC = () => {
+  const { doctors } = usePublicDoctors();
+  const doctorOptions = doctors.map(d => ({ name: d.name, staffId: d.staff_id, fee: d.opd_fee, department: d.department }));
   const [activeTab, setActiveTab] = useState<AppointmentTab>('today');
   const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
@@ -78,12 +125,28 @@ export const AppointmentDirectory: React.FC = () => {
   const [liveConsultant, setLiveConsultant] = useState<'Yes' | 'No'>('No');
   const [date, setDate] = useState('20/11/2026 02:00 PM');
   const [alternateAddress, setAlternateAddress] = useState('');
-  const [fees, setFees] = useState('147.60');
+  const [fees, setFees] = useState('');
 
   useEffect(() => {
     const handleOutside = () => setActiveActionId(null);
     window.addEventListener('click', handleOutside);
     return () => window.removeEventListener('click', handleOutside);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAppointments()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.appointments)) {
+          setAppointments(res.appointments.map(mapApiToSmartRecord));
+        }
+      })
+      .catch(() => {
+        // Keep initial records if API is temporarily unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // 4 Top Metrics exactly matching PatientDirectory format
@@ -109,46 +172,80 @@ export const AppointmentDirectory: React.FC = () => {
     });
   }, [appointments, activeTab, selectedDoctorFilter, statusFilter, priorityFilter]);
 
-  const handleCreateAppointment = (e: React.FormEvent) => {
+  const handleCreateAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!patientName.trim()) return;
 
-    const doc = DOCTOR_OPTIONS[doctorIndex];
-    const nextSeq = 7893 + appointments.length;
-    const feeNum = Number(fees) || doc.fee;
-    const newRecord: SmartAppointmentRecord = {
-      id: `apt-${Date.now()}`,
-      patientName: `${patientName.trim()} (${1070 + appointments.length})`,
-      patientRawName: patientName.trim(),
-      patientId: `${1070 + appointments.length}`,
-      appointmentNo: `APPNO${nextSeq}`,
-      date,
-      phone: phone.trim() || '+880 1711-223344',
-      gender,
-      doctor: `${doc.name} (${doc.staffId})`,
-      doctorRawName: doc.name,
-      doctorStaffId: doc.staffId,
-      source,
-      priority,
-      liveConsultant,
-      alternateAddress,
-      fees: feeNum,
-      status: 'Approved',
-      discountPercent: 0,
-      discountAmount: 0,
-      paid: feeNum,
-      tab: activeTab,
-      createdBy: 'Super Admin (9001)',
-    };
+    const doc = doctorOptions[doctorIndex];
+    if (!doc) return;
+    const feeNum = fees === '' ? doc.fee : Number(fees);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const parsedTime = date.includes('AM') || date.includes('PM')
+      ? date.split(' ').slice(-2).join(' ')
+      : '10:30 AM';
 
-    setAppointments((prev) => [newRecord, ...prev]);
-    setSelectedRecord(newRecord);
-    setShowAddForm(false);
-    setPatientName('');
-    setPhone('+880 17');
+    try {
+      const created = await createAuthenticatedAppointment({
+        patient_name: patientName.trim(),
+        phone: phone.trim() || '+880 1711-223344',
+        gender,
+        visit_type: liveConsultant === 'Yes' ? 'Video Teleconsult' : 'In-Person OPD',
+        branch_name: 'Dhaka Main Campus',
+        department: doc.department,
+        doctor_name: doc.name,
+        doctor_staff_id: doc.staffId,
+        appointment_date: todayStr,
+        slot_time: parsedTime,
+        priority,
+        source,
+        fee_amount: feeNum,
+        payment_status: 'Paid',
+        status: 'Approved',
+        notes: alternateAddress.trim() || null,
+      });
+
+      const mapped = mapApiToSmartRecord(created);
+      setAppointments((prev) => [mapped, ...prev]);
+      setSelectedRecord(mapped);
+      setShowAddForm(false);
+      setPatientName('');
+      setPhone('+880 17');
+    } catch {
+      // Fallback local add if offline
+      const nextSeq = 7893 + appointments.length;
+      const newRecord: SmartAppointmentRecord = {
+        id: `apt-${Date.now()}`,
+        patientName: `${patientName.trim()} (${1070 + appointments.length})`,
+        patientRawName: patientName.trim(),
+        patientId: `${1070 + appointments.length}`,
+        appointmentNo: `APPNO${nextSeq}`,
+        date,
+        phone: phone.trim() || '+880 1711-223344',
+        gender,
+        doctor: `${doc.name} (${doc.staffId})`,
+        doctorRawName: doc.name,
+        doctorStaffId: doc.staffId,
+        source,
+        priority,
+        liveConsultant,
+        alternateAddress,
+        fees: feeNum,
+        status: 'Approved',
+        discountPercent: 0,
+        discountAmount: 0,
+        paid: feeNum,
+        tab: activeTab,
+        createdBy: 'Super Admin (9001)',
+      };
+      setAppointments((prev) => [newRecord, ...prev]);
+      setSelectedRecord(newRecord);
+      setShowAddForm(false);
+      setPatientName('');
+      setPhone('+880 17');
+    }
   };
 
-  const handleStatusChange = (
+  const handleStatusChange = async (
     appointmentId: string,
     nextStatus: SmartAppointmentStatus
   ) => {
@@ -160,12 +257,24 @@ export const AppointmentDirectory: React.FC = () => {
     setSelectedRecord((prev) =>
       prev && prev.id === appointmentId ? { ...prev, status: nextStatus } : prev
     );
+
+    const numericId = Number(appointmentId);
+    if (!Number.isNaN(numericId) && numericId > 0) {
+      updateAppointmentStatus(numericId, {
+        status: nextStatus === 'Cancel' ? 'Cancelled' : nextStatus,
+      }).catch(() => {});
+    }
   };
 
-  const handleDelete = (appointmentId: string) => {
+  const handleDelete = async (appointmentId: string) => {
     setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
     if (selectedRecord && selectedRecord.id === appointmentId) {
       setSelectedRecord(null);
+    }
+
+    const numericId = Number(appointmentId);
+    if (!Number.isNaN(numericId) && numericId > 0) {
+      deleteAppointment(numericId).catch(() => {});
     }
   };
 
@@ -427,7 +536,7 @@ export const AppointmentDirectory: React.FC = () => {
         width="w-48"
         options={[
           { label: 'All Doctors', value: 'All' },
-          ...DOCTOR_OPTIONS.map((d) => ({
+          ...doctorOptions.map((d) => ({
             label: d.name,
             value: d.staffId,
           })),
@@ -593,9 +702,9 @@ export const AppointmentDirectory: React.FC = () => {
                 onChange={(val) => {
                   const idx = Number(val);
                   setDoctorIndex(idx);
-                  setFees(DOCTOR_OPTIONS[idx].fee.toFixed(2));
+                  setFees(doctorOptions[idx].fee.toFixed(2));
                 }}
-                options={DOCTOR_OPTIONS.map((d, i) => ({
+                options={doctorOptions.map((d, i) => ({
                   label: `${d.name} (${d.staffId})`,
                   value: String(i),
                 }))}
@@ -657,7 +766,7 @@ export const AppointmentDirectory: React.FC = () => {
               </label>
               <input
                 type="text"
-                value={fees}
+                value={fees || doctorOptions[doctorIndex]?.fee.toFixed(2) || ''}
                 onChange={(e) => setFees(e.target.value)}
                 className="w-full h-9 px-2.5 rounded-[3px] border border-slate-200 text-xs text-slate-800 focus:outline-hidden focus:border-[#006a4e] font-semibold"
               />
@@ -686,7 +795,7 @@ export const AppointmentDirectory: React.FC = () => {
               Cancel
             </button>
             <button
-              type="submit"
+              disabled={!doctorOptions[doctorIndex]} type="submit"
               className="h-9 px-4 rounded-[3px] bg-[#006a4e] hover:bg-[#00553e] text-white text-xs font-semibold cursor-pointer transition-colors"
             >
               Save Appointment
@@ -810,7 +919,7 @@ export const AppointmentDirectory: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {DOCTOR_OPTIONS.map((doc) => {
+            {doctorOptions.map((doc) => {
               const docApts = appointments.filter(
                 (a) => a.doctorStaffId === doc.staffId && a.tab === activeTab
               );

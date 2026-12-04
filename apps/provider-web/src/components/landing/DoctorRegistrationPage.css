@@ -1,0 +1,31 @@
+.doctor-registration-form {
+  container-type: inline-size;
+}
+
+/* Switch when the form panel itself has room for two label/control pairs. */
+@container (min-width: 34rem) {
+  .doctor-registration-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 1.5rem;
+  }
+
+  .doctor-registration-fields > label,
+  .doctor-registration-fields > div:has(> label) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .doctor-registration-fields > label > span,
+  .doctor-registration-fields > div > label {
+    margin: 0;
+    text-align: right;
+    font-size: 0.75rem;
+  }
+
+  .doctor-registration-fields input {
+    margin: 0;
+    min-width: 0;
+  }
+}

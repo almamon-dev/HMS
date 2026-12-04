@@ -1,3 +1,4 @@
+import { callNextDoctorPatient, updateAppointmentStatus, type AppointmentRecord } from '../../services/appointmentApi';
 import {
   Activity,
   CheckCircle2,
@@ -12,19 +13,21 @@ import {
   X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { DOCTOR_LIVE_QUEUE, DoctorQueueItem } from '../../data/doctorPortalData';
+import { DoctorQueueItem } from '../../data/doctorPortalData';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
 
 interface DoctorQueueViewProps {
+  queue: DoctorQueueItem[];
+  onSaved: (record: AppointmentRecord) => void;
   onStartConsultation: (queueItem: DoctorQueueItem) => void;
 }
 
 export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
-  onStartConsultation,
+  queue, onSaved, onStartConsultation,
 }) => {
-  const [queue, setQueue] = useState<DoctorQueueItem[]>(DOCTOR_LIVE_QUEUE);
+  const [calling, setCalling] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedQueueItem, setSelectedQueueItem] = useState<DoctorQueueItem | null>(null);
   const [announcementMsg, setAnnouncementMsg] = useState<string | null>(null);
@@ -47,36 +50,28 @@ export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
     [queue]
   );
 
-  const handleCallNext = () => {
-    const nextWaiting = waitingList[0];
-    if (!nextWaiting) {
-      setAnnouncementMsg('No more patients waiting in the queue.');
-      setTimeout(() => setAnnouncementMsg(null), 3000);
-      return;
+  const handleCallNext = async () => {
+    if (calling || !waitingList.length) return;
+    setCalling(true);
+    try {
+      const updated = await callNextDoctorPatient(Number(waitingList[0].id));
+      updated.forEach(onSaved);
+      const next = updated.find(a => a.status === 'In Chamber');
+      if (next) setAnnouncementMsg(`Calling ${next.token_serial} — ${next.patient_name}`);
+    } catch (err) {
+      setAnnouncementMsg(err instanceof Error ? err.message : 'Could not advance the queue.');
+    } finally {
+      setCalling(false);
     }
-
-    setQueue((prev) =>
-      prev.map((item) => {
-        if (item.status === 'In Chamber') {
-          return { ...item, status: 'Completed' };
-        }
-        if (item.id === nextWaiting.id) {
-          return { ...item, status: 'In Chamber' };
-        }
-        return item;
-      })
-    );
-
-    setAnnouncementMsg(
-      `Calling Token ${nextWaiting.tokenNo} - ${nextWaiting.patientName} (${nextWaiting.uhid}) to Doctor Chamber Room 302.`
-    );
-    setTimeout(() => setAnnouncementMsg(null), 5000);
   };
 
-  const handleUpdateStatus = (id: string, newStatus: DoctorQueueItem['status']) => {
-    setQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
-    );
+  const handleUpdateStatus = async (id: string, status: DoctorQueueItem['status']) => {
+    try {
+      onSaved(await updateAppointmentStatus(Number(id), { status }));
+      setSelectedQueueItem(prev => prev?.id === id ? { ...prev, status } : prev);
+    } catch (err) {
+      setAnnouncementMsg(err instanceof Error ? err.message : 'Could not update the queue.');
+    }
   };
 
   const filteredQueue = useMemo(() => {
@@ -139,7 +134,7 @@ export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
     },
     {
       key: 'arrivalTime',
-      header: 'Arrival Time',
+      header: 'Slot Time',
       render: (r) => (
         <span className="text-slate-600 whitespace-nowrap text-xs">
           {r.arrivalTime}
@@ -285,7 +280,7 @@ export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
   const toolbarActions = (
     <button
       type="button"
-      onClick={handleCallNext}
+      disabled={calling || !waitingList.length} onClick={handleCallNext}
       className="h-8 px-3 rounded-[3px] bg-[#006a4e] hover:bg-[#00523c] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-xs"
     >
       <Volume2 className="w-3.5 h-3.5" />
@@ -351,7 +346,7 @@ export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
             <div className="text-xs font-bold text-slate-900">
               {currentInChamber
                 ? `Currently Inside: ${currentInChamber.patientName} (${currentInChamber.uhid})`
-                : 'Doctor Chamber Room 302 is Ready'}
+                : 'The chamber is ready'}
             </div>
             <div className="text-[11px] text-slate-500">
               {currentInChamber
@@ -375,7 +370,7 @@ export const DoctorQueueView: React.FC<DoctorQueueViewProps> = ({
 
           <button
             type="button"
-            onClick={handleCallNext}
+            disabled={calling || !waitingList.length} onClick={handleCallNext}
             className="px-3 py-1.5 rounded-[3px] bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Volume2 className="w-3.5 h-3.5 text-[#006a4e]" />

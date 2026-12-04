@@ -88,7 +88,7 @@ export const AccountantDashboardHome: React.FC<AccountantDashboardHomeProps> = (
         <div className="max-w-[150px]">
           <span className="text-xs font-semibold text-slate-800 block truncate" title={r.consultantName}>{r.consultantName}</span>
           <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
-            {r.admissionDate} → {r.dischargeDate.slice(5)}
+            {r.admissionDate}  {r.dischargeDate.slice(5)}
           </span>
         </div>
       ),
@@ -150,11 +150,10 @@ export const AccountantDashboardHome: React.FC<AccountantDashboardHomeProps> = (
       align: 'center',
       render: (r) => (
         <span
-          className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold border whitespace-nowrap ${
-            r.status === 'Cleared'
+          className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold border whitespace-nowrap ${r.status === 'Cleared'
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : 'bg-amber-50 text-amber-700 border-amber-200'
-          }`}
+            }`}
         >
           {r.status}
         </span>
@@ -277,13 +276,12 @@ export const AccountantDashboardHome: React.FC<AccountantDashboardHomeProps> = (
       align: 'center',
       render: (r) => (
         <span
-          className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold border ${
-            r.status === 'Deposited to Vault'
+          className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold border ${r.status === 'Deposited to Vault'
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : r.status === 'Open / Collecting'
-              ? 'bg-blue-50 text-blue-700 border-blue-200'
-              : 'bg-amber-50 text-amber-700 border-amber-200'
-          }`}
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+            }`}
         >
           {r.status}
         </span>

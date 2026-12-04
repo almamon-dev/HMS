@@ -34,6 +34,12 @@ export const SUPERADMIN_NAV_SECTIONS: NavSection[] = [
         badge: 'Directory',
       },
       {
+        id: 'doctor-accounts',
+        title: 'Doctor List',
+        icon: 'Stethoscope',
+        badge: 'Directory',
+      },
+      {
         id: 'billing',
         title: 'Billing',
         icon: 'FileText',

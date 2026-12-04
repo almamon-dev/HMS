@@ -15,6 +15,7 @@ use App\Modules\Pharmacy\Interfaces\Http\PharmacyPermissionController;
 use App\Modules\Pharmacy\Interfaces\Http\PharmacyRoleController;
 use App\Modules\Pharmacy\Interfaces\Http\PharmacyStaffController;
 use App\Modules\Radiology\Interfaces\Http\RadiologyController;
+use App\Modules\Staff\Interfaces\Http\DoctorController;
 use App\Modules\Staff\Interfaces\Http\StaffController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -25,25 +26,54 @@ Route::get('/user', function (Request $request) {
 
 Route::prefix('v1')->group(function () {
     // Authentication Endpoints
+    Route::get('/auth/demo-credentials', [IdentityController::class, 'demoCredentials']);
     Route::post('/auth/login', [IdentityController::class, 'login']);
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/auth/logout', [IdentityController::class, 'logout'])->middleware('auth:sanctum');
+    Route::middleware(['auth:sanctum', 'can:active-doctor-profile'])->group(function () {
         Route::get('/auth/me', [IdentityController::class, 'me']);
-        Route::post('/auth/logout', [IdentityController::class, 'logout']);
 
         // Doctor Workstation Endpoints
-        Route::prefix('doctor')->group(function () {
+        Route::prefix('doctor')->middleware('can:doctor-workstation')->group(function () {
             Route::get('/dashboard', [OpdController::class, 'status']);
-            Route::get('/appointments', [AppointmentController::class, 'status']);
+            Route::get('/appointments', [AppointmentController::class, 'doctorIndex']);
             Route::get('/patients', [PatientController::class, 'status']);
+            Route::post('/queue/call-next', [AppointmentController::class, 'callNext']);
             Route::get('/queue', [OpdController::class, 'status']);
             Route::get('/consultations', [OpdController::class, 'status']);
             Route::get('/prescriptions', [OpdController::class, 'status']);
             Route::post('/prescriptions', [OpdController::class, 'status']);
             Route::get('/lab-investigations', [PathologyController::class, 'status']);
             Route::get('/radiology-results', [RadiologyController::class, 'status']);
+            Route::get('/schedules', [DoctorController::class, 'mySchedules']);
+            Route::post('/schedules', [DoctorController::class, 'storeSchedule']);
+            Route::patch('/schedules/{id}', [DoctorController::class, 'updateSchedule']);
+            Route::delete('/schedules/{id}', [DoctorController::class, 'destroySchedule']);
             Route::get('/schedule', [StaffController::class, 'status']);
             Route::get('/reports', [OpdController::class, 'status']);
+        });
+
+        // Patient Portal Appointments
+        Route::get('/patient/appointments', [AppointmentController::class, 'patientIndex']);
+
+        // Shared Appointments & Queue Ticket Endpoints
+        Route::prefix('appointments')->group(function () {
+            Route::get('/', [AppointmentController::class, 'index']);
+            Route::post('/', [AppointmentController::class, 'store']);
+            Route::patch('/{id}/status', [AppointmentController::class, 'updateStatus']);
+            Route::delete('/{id}', [AppointmentController::class, 'destroy']);
+        });
+
+        // Dynamic Doctors & Doctor Accounts Management
+        Route::prefix('doctors')->middleware('can:review-doctors')->group(function () {
+            Route::get('/', [DoctorController::class, 'index']);
+            Route::post('/', [DoctorController::class, 'store'])->middleware('can:manage-doctors');
+            Route::get('/{id}/documents/{kind}', [DoctorController::class, 'document'])
+                ->whereIn('kind', ['bmdc_certificate', 'degree_certificate']);
+            Route::post('/{id}/verify', [DoctorController::class, 'verify']);
+            Route::post('/{id}/reject', [DoctorController::class, 'reject']);
+            Route::patch('/{id}', [DoctorController::class, 'update'])->middleware('can:manage-doctors');
+            Route::delete('/{id}', [DoctorController::class, 'destroy'])->middleware('can:manage-doctors');
         });
 
         // Pharmacist Workstation & Multi-Branch SCM Endpoints
@@ -110,6 +140,18 @@ Route::prefix('v1')->group(function () {
             Route::get('/audit-logs', [PharmacyAuditLogController::class, 'index'])
                 ->middleware('pharmacy.permission:staff.view');
         });
+    });
+
+    // Public Doctor Directory & Self-Registration
+    Route::get('/doctors/public', [DoctorController::class, 'publicList']);
+    Route::post('/doctors/register', [DoctorController::class, 'publicRegister']);
+
+    // Public Appointment Booking & Ticket Lookup Endpoints
+    Route::prefix('appointments')->group(function () {
+        Route::get('/slots', [AppointmentController::class, 'bookedSlots']);
+        Route::post('/book', [AppointmentController::class, 'bookPublic']);
+        Route::get('/lookup', [AppointmentController::class, 'lookupTicket']);
+        Route::get('/ticket/{ticketNo}', [AppointmentController::class, 'lookupTicket']);
     });
 
     Route::get('/identity/status', [IdentityController::class, 'status']);

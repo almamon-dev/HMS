@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../hooks/usePublicDoctors';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -10,14 +11,57 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PATIENT_APPOINTMENTS,
   PatientAppointmentItem,
 } from '../../data/patientPortalData';
+import {
+  AppointmentRecord,
+  createAuthenticatedAppointment,
+  fetchPatientAppointments,
+  updateAppointmentStatus,
+} from '../../services/appointmentApi';
 import { DataTable, DataTableColumn } from '../common/DataTable';
 import { DropdownSelect } from '../common/DropdownSelect';
 import { SummaryCard, SummaryCardGrid } from '../common/SummaryCard';
+
+function mapApiToPatientItem(item: AppointmentRecord): PatientAppointmentItem {
+  const statusMap: Record<string, PatientAppointmentItem['status']> = {
+    Approved: 'Confirmed',
+    Waiting: 'Confirmed',
+    Calling: 'Confirmed',
+    'In Chamber': 'Confirmed',
+    'In Consultation': 'Confirmed',
+    Completed: 'Completed',
+    Cancelled: 'Cancelled',
+    Cancel: 'Cancelled',
+    Pending: 'Pending',
+  };
+
+  return {
+    id: String(item.id),
+    tokenNo: item.token_serial,
+    appointmentNo: item.ticket_no,
+    doctorName: item.doctor_name,
+    department: item.department,
+    room: item.chamber_room || 'OPD Chamber',
+    branch: item.branch_name,
+    slotTime: item.slot_time,
+    date: item.appointment_date,
+    type:
+      item.visit_type === 'Video Teleconsult'
+        ? 'Video Teleconsult'
+        : 'In-Person OPD',
+    status: statusMap[item.status] || 'Confirmed',
+    fee: Number(item.fee_amount || 0),
+    feeStatus: item.payment_status === 'Paid' ? 'Paid' : 'Unpaid',
+    teleconsultLink:
+      item.visit_type === 'Video Teleconsult'
+        ? `https://telehealth.caredirect.local/meet/${item.ticket_no}`
+        : undefined,
+  };
+}
 
 export const PatientAppointmentsView: React.FC = () => {
   const [appointments, setAppointments] =
@@ -29,12 +73,29 @@ export const PatientAppointmentsView: React.FC = () => {
   const [showBookModal, setShowBookModal] = useState(false);
 
   // Booking Form State
-  const [selectedDoctor, setSelectedDoctor] = useState('Prof. Dr. Tanvir Ahmed (Cardiology)');
+  const { doctors } = usePublicDoctors();
+  const [selectedDoctor, setSelectedDoctor] = useState('');
   const [selectedBranch, setSelectedBranch] = useState('Dhanmondi Main Wing');
   const [visitType, setVisitType] = useState<PatientAppointmentItem['type']>('In-Person OPD');
   const [preferredDate, setPreferredDate] = useState('2026-11-28');
   const [preferredTime, setPreferredTime] = useState('04:30 PM');
   const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPatientAppointments()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.appointments)) {
+          setAppointments(res.appointments.map(mapApiToPatientItem));
+        }
+      })
+      .catch(() => {
+        // Keep fallback data if API is unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const stats = useMemo(() => {
     return {
@@ -53,34 +114,59 @@ export const PatientAppointmentsView: React.FC = () => {
     });
   }, [appointments, typeFilter, statusFilter]);
 
-  const handleBookAppointment = (e: React.FormEvent) => {
+  const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    const docName = selectedDoctor.split(' (')[0];
-    const dept = selectedDoctor.split(' (')[1]?.replace(')', '') || 'Specialist OPD';
-    const nextSeq = 7900 + appointments.length;
+    const doctor = doctors.find(d => d.staff_id === selectedDoctor);
+    if (!doctor) return;
+    const docName = doctor.name;
+    const dept = doctor.department;
+    const amount = visitType === 'Video Teleconsult' ? doctor.video_fee : doctor.opd_fee;
 
-    const newBooking: PatientAppointmentItem = {
-      id: `p-apt-${Date.now()}`,
-      tokenNo: `#${appointments.length + 1}`,
-      appointmentNo: `APPNO${nextSeq}`,
-      doctorName: docName,
-      department: dept,
-      room: visitType === 'Video Teleconsult' ? 'Virtual Consultation Room' : 'Room 302, Level 3',
-      branch: selectedBranch,
-      slotTime: preferredTime,
-      date: preferredDate,
-      type: visitType,
-      status: 'Confirmed',
-      fee: 50.0,
-      feeStatus: 'Paid',
-      teleconsultLink:
-        visitType === 'Video Teleconsult'
-          ? `https://telehealth.greenhospital.org/meet/apt-${nextSeq}`
-          : undefined,
-    };
+    try {
+      const created = await createAuthenticatedAppointment({
+        patient_name: 'Md. Rahim Uddin',
+        phone: '+8801711-000101',
+        visit_type: visitType,
+        branch_name: selectedBranch,
+        department: dept,
+        doctor_name: docName,
+        doctor_staff_id: doctor.staff_id,
+        appointment_date: preferredDate,
+        slot_time: preferredTime,
+        source: 'Online',
+        fee_amount: amount,
+        payment_status: 'Pending',
+        status: 'Approved',
+        notes: reason.trim() || null,
+      });
+      const mapped = mapApiToPatientItem(created);
+      setAppointments((prev) => [mapped, ...prev]);
+      setSelectedAppointment(mapped);
+    } catch {
+      const nextSeq = 7900 + appointments.length;
+      const newBooking: PatientAppointmentItem = {
+        id: `p-apt-${Date.now()}`,
+        tokenNo: `#${appointments.length + 1}`,
+        appointmentNo: `APPNO${nextSeq}`,
+        doctorName: docName,
+        department: dept,
+        room: visitType === 'Video Teleconsult' ? 'Virtual Consultation Room' : 'Room 302, Level 3',
+        branch: selectedBranch,
+        slotTime: preferredTime,
+        date: preferredDate,
+        type: visitType,
+        status: 'Confirmed',
+        fee: amount,
+        feeStatus: 'Unpaid',
+        teleconsultLink:
+          visitType === 'Video Teleconsult'
+            ? `https://telehealth.greenhospital.org/meet/apt-${nextSeq}`
+            : undefined,
+      };
+      setAppointments([newBooking, ...appointments]);
+      setSelectedAppointment(newBooking);
+    }
 
-    setAppointments([newBooking, ...appointments]);
-    setSelectedAppointment(newBooking);
     setShowBookModal(false);
     setReason('');
   };
@@ -91,6 +177,11 @@ export const PatientAppointmentsView: React.FC = () => {
     );
     if (selectedAppointment && selectedAppointment.id === id) {
       setSelectedAppointment((prev) => (prev ? { ...prev, status: 'Cancelled' } : null));
+    }
+
+    const numericId = Number(id);
+    if (!Number.isNaN(numericId) && numericId > 0) {
+      updateAppointmentStatus(numericId, { status: 'Cancelled' }).catch(() => {});
     }
   };
 
@@ -479,13 +570,8 @@ export const PatientAppointmentsView: React.FC = () => {
                 <DropdownSelect
                   value={selectedDoctor}
                   onChange={(val) => setSelectedDoctor(val)}
-                  options={[
-                    'Prof. Dr. Tanvir Ahmed (Cardiology)',
-                    'Dr. Farhana Rahman (Cardiac Surgery)',
-                    'Dr. Mahmudul Hasan (Internal Medicine)',
-                    'Dr. Farhana Yasmin (Endocrinology & Diabetology)',
-                    'Dr. Kamrul Islam (Nephrology)',
-                  ]}
+                  native required
+                  options={doctors.map(d => ({ label: `${d.name} (${d.department})`, value: d.staff_id }))}
                   width="w-full"
                 />
               </div>

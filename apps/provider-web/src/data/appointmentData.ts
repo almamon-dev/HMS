@@ -35,6 +35,7 @@ export interface DoctorScheduleSlot {
 }
 
 export interface DoctorOption {
+  staffId: string;
   name: string;
   title: string;
   designation: DoctorDesignation;
@@ -45,6 +46,17 @@ export interface DoctorOption {
   room: string;
   branches: string[];
   days: string[];
+  schedules?: {
+    id: number;
+    day_of_week: string;
+    session: string;
+    time_range: string;
+    branch: string;
+    room?: string | null;
+    slot_duration_minutes: number;
+    max_patients: number;
+    status: string;
+  }[];
 }
 
 export interface DiagnosticPackageOption {
@@ -60,205 +72,6 @@ export interface LabTestOption {
   branches: string[];
   reportTime: string;
 }
-
-export const DEPARTMENT_DOCTORS: Record<string, DoctorOption[]> = {
-  Cardiology: [
-    {
-      name: 'Prof. Dr. Tanvir Ahmed, FCPS',
-      title: 'Senior Interventional Cardiologist',
-      designation: 'Professor',
-      fee: '৳ 1,200',
-      room: 'Room 302, Level 3',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Tuesday', 'Thursday'],
-    },
-    {
-      name: 'Dr. Farhana Rahman, MS',
-      title: 'Associate Professor, Cardiac Surgery',
-      designation: 'Associate Professor',
-      fee: '৳ 1,000',
-      room: 'Room 305, Level 3',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Sunday', 'Monday', 'Wednesday', 'Friday'],
-    },
-    {
-      name: 'Dr. Mahmudul Hasan, MD',
-      title: 'Assistant Professor, Clinical Cardiology',
-      designation: 'Assistant Professor',
-      fee: '৳ 900',
-      room: 'Room 308, Level 3',
-      branches: ['Uttara', 'Mirpur'],
-      days: ['Saturday', 'Monday', 'Tuesday', 'Thursday'],
-    },
-  ],
-  'Chest Medicine': [
-    {
-      name: 'Prof. Dr. M. Delwar Hossain, FCPS',
-      title: 'Professor & Head of Respiratory Medicine',
-      designation: 'Professor',
-      fee: '৳ 1,200',
-      videoFee: '৳ 900',
-      experience:
-        'MBBS, FCPS (Medicine), MD (Chest), FCCP (USA) • Former Head, National Institute of Diseases of the Chest & Hospital',
-      chamberTime: '6:30 pm - 9:00 pm',
-      room: 'Room 312, Level 3',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Tuesday', 'Thursday'],
-    },
-    {
-      name: 'Dr. Rajashis Chakraborti, MD',
-      title: 'Associate Professor, Pulmonary & Sleep Medicine',
-      designation: 'Associate Professor',
-      fee: '৳ 1,000',
-      videoFee: '৳ 800',
-      experience:
-        'MBBS, DTCD, MD (Chest), FCCP • Senior Consultant in Asthma, COPD & Sleep Apnea',
-      chamberTime: '6:00 pm - 8:30 pm',
-      room: 'Room 314, Level 3',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Sunday', 'Monday', 'Wednesday'],
-    },
-    {
-      name: 'Prof. Dr. Rafiqul Alam, MD',
-      title: 'Senior Consultant, Thoracic & Asthma Care',
-      designation: 'Professor',
-      fee: '৳ 1,200',
-      videoFee: '৳ 900',
-      experience:
-        'MBBS, MD (Respiratory Medicine), FRCP • Ex-Professor of Pulmonology & Interventional Bronchoscopy',
-      chamberTime: '5:30 pm - 8:30 pm',
-      room: 'Room 315, Level 3',
-      branches: ['Dhanmondi', 'Uttara', 'Mirpur'],
-      days: ['Sunday', 'Tuesday', 'Wednesday', 'Friday'],
-    },
-    {
-      name: 'Dr. Mahbubul Islam, DTCD',
-      title: 'Assistant Professor, Respiratory ICU',
-      designation: 'Assistant Professor',
-      fee: '৳ 900',
-      videoFee: '৳ 700',
-      experience:
-        'MBBS, DTCD, MCPS (Medicine) • Respiratory Critical Care & Tuberculosis Specialist',
-      chamberTime: '6:30 pm - 9:00 pm',
-      room: 'Room 318, Level 3',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Saturday', 'Sunday', 'Thursday'],
-    },
-    {
-      name: 'Dr. Rezaul Haque, MBBS, MD',
-      title: 'Specialist Consultant, Chest Diseases',
-      designation: 'Doctor',
-      fee: '৳ 800',
-      videoFee: '৳ 650',
-      experience:
-        'MBBS, MD (Chest) • Chest, Asthma, Allergy & Respiratory Medicine Specialist',
-      chamberTime: '6:30 pm - 9:00 pm',
-      room: 'Room 320, Level 3',
-      branches: ['Dhanmondi', 'Uttara', 'Mirpur'],
-      days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'],
-    },
-  ],
-  Neurology: [
-    {
-      name: 'Prof. Dr. Kabir Hossain, MS',
-      title: 'Chief of Neurosurgery & Spine',
-      designation: 'Professor',
-      fee: '৳ 1,200',
-      room: 'Room 401, Level 4',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Monday', 'Wednesday'],
-    },
-    {
-      name: 'Dr. Nadia Chowdhury, MD',
-      title: 'Associate Professor, Stroke & Neuro Unit',
-      designation: 'Associate Professor',
-      fee: '৳ 1,000',
-      room: 'Room 404, Level 4',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Sunday', 'Tuesday', 'Thursday', 'Friday'],
-    },
-    {
-      name: 'Dr. Imran Karim, FCPS',
-      title: 'Consultant Neurologist',
-      designation: 'Doctor',
-      fee: '৳ 900',
-      room: 'Room 407, Level 4',
-      branches: ['Uttara', 'Mirpur'],
-      days: ['Saturday', 'Monday', 'Wednesday'],
-    },
-  ],
-  Orthopedics: [
-    {
-      name: 'Prof. Dr. Tariqul Islam, MS',
-      title: 'Head of Orthopedic & Joint Surgery',
-      designation: 'Professor',
-      fee: '৳ 1,100',
-      room: 'Room 208, Level 2',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Tuesday', 'Thursday'],
-    },
-    {
-      name: 'Dr. Rafiqul Islam, D-Ortho',
-      title: 'Assistant Professor, Sports & Trauma Surgery',
-      designation: 'Assistant Professor',
-      fee: '৳ 900',
-      room: 'Room 210, Level 2',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Sunday', 'Monday', 'Wednesday', 'Friday'],
-    },
-  ],
-  Pediatrics: [
-    {
-      name: 'Prof. Dr. Salma Begum, FCPS',
-      title: 'Head of Pediatrics & Level-3 NICU',
-      designation: 'Professor',
-      fee: '৳ 1,000',
-      room: 'Room 112, Level 1',
-      branches: ['Dhanmondi', 'Uttara', 'Mirpur'],
-      days: ['Saturday', 'Sunday', 'Tuesday', 'Thursday'],
-    },
-    {
-      name: 'Dr. Ashraful Alam, MD',
-      title: 'Neonatology & Child Care Consultant',
-      designation: 'Doctor',
-      fee: '৳ 800',
-      room: 'Room 115, Level 1',
-      branches: ['Dhanmondi', 'Mirpur'],
-      days: ['Sunday', 'Monday', 'Wednesday', 'Friday'],
-    },
-  ],
-  Medicine: [
-    {
-      name: 'Prof. Dr. Mohammad A. Rahman, FRCP',
-      title: 'Chief Medical Director & Internal Medicine',
-      designation: 'Professor',
-      fee: '৳ 1,200',
-      room: 'Room 201, Level 2',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Monday', 'Wednesday'],
-    },
-    {
-      name: 'Dr. Sadia Afrin, FCPS',
-      title: 'Associate Professor, Medicine & Diabetology',
-      designation: 'Associate Professor',
-      fee: '৳ 900',
-      room: 'Room 204, Level 2',
-      branches: ['Dhanmondi', 'Uttara', 'Mirpur'],
-      days: ['Sunday', 'Tuesday', 'Thursday', 'Friday'],
-    },
-  ],
-  Oncology: [
-    {
-      name: 'Dr. Rehana Parveen, PhD',
-      title: 'Associate Professor of Oncology',
-      designation: 'Associate Professor',
-      fee: '৳ 1,200',
-      room: 'Room 502, Level 5',
-      branches: ['Dhanmondi', 'Uttara'],
-      days: ['Saturday', 'Sunday', 'Tuesday', 'Thursday'],
-    },
-  ],
-};
 
 export const DIAGNOSTIC_PACKAGES: DiagnosticPackageOption[] = [
   { name: 'Master Health Checkup', price: '৳ 3,800', meta: '18 Tests • Same-day report' },

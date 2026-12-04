@@ -1,3 +1,4 @@
+import { usePublicDoctors } from '../../../hooks/usePublicDoctors';
 import {
   AlertCircle,
   ChevronDown,
@@ -28,6 +29,7 @@ type PharmacyViewMode = 'all' | 'return-bills';
 type PaymentStatusFilter = 'all' | 'paid' | 'due';
 
 export const PharmacyDirectory: React.FC = () => {
+  const { doctors } = usePublicDoctors();
   const [bills, setBills] = useState<SmartPharmacyBillRecord[]>(SMART_PHARMACY_BILLS);
   const [viewMode, setViewMode] = useState<PharmacyViewMode>('all');
   const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
@@ -40,7 +42,7 @@ export const PharmacyDirectory: React.FC = () => {
   // Generate Bill Form State
   const [formPatientName, setFormPatientName] = useState('');
   const [formCaseId, setFormCaseId] = useState('7495');
-  const [formDoctorName, setFormDoctorName] = useState('Reyan Jain (9011)');
+  const [formDoctorName, setFormDoctorName] = useState('');
   const [selectedMedicineId, setSelectedMedicineId] = useState('med-01');
   const [selectedMedicineQty, setSelectedMedicineQty] = useState(10);
   const [formDiscountPercent, setFormDiscountPercent] = useState(0);
@@ -694,13 +696,11 @@ export const PharmacyDirectory: React.FC = () => {
                   onChange={(e) => setFormDoctorName(e.target.value)}
                   className="w-full h-7 px-2 border border-slate-300 rounded-[3px] bg-white text-[11px] focus:outline-none focus:border-[#0094b6]"
                 >
-                  <option value="Reyan Jain (9011)">Reyan Jain (9011)</option>
-                  <option value="Amit Singh (9009)">Amit Singh (9009)</option>
-                  <option value="Dr. Farhana Yasmin (9013)">Dr. Farhana Yasmin (9013)</option>
-                  <option value="Dr. Kamrul Islam (9014)">Dr. Kamrul Islam (9014)</option>
-                  <option value="Dr. Tariqul Anwar (9015)">Dr. Tariqul Anwar (9015)</option>
-                  <option value="Prof. Dr. Tanvir Ahmed (9010)">Prof. Dr. Tanvir Ahmed (9010)</option>
-                </select>
+                    <option value="" disabled>Select doctor</option>
+                    {doctors.map(d => (
+                      <option key={d.id} value={d.name}>{d.name} ({d.staff_id})</option>
+                    ))}
+                  </select>
               </div>
 
               {/* Medicine Selection Row */}
